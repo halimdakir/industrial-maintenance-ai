@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import UUID
 
 import pytest
@@ -33,6 +33,7 @@ _PRIVATE_DETAIL = "synthetic-private-diagnostic"
 def lookup() -> Mock:
     store = SyntheticTicketLookup({
         ("AtlasCo", "T-1042"): "OPEN",
+        ("AtlasCo", "T-1043"): "IN_PROGRESS",
         ("BorealWorks", "T-2042"): "CLOSED",
     })
     return Mock(spec_set=SyntheticTicketLookup, wraps=store)
@@ -45,13 +46,18 @@ def _reader(lookup: SyntheticTicketLookup) -> TicketLookupReader:
 
 
 @pytest.mark.asyncio
-async def test_valid_proposal_dispatches_one_lookup_and_returns_fixed_answer(lookup: Mock) -> None:
+@pytest.mark.parametrize("question", [
+    pytest.param(_QUESTION, id="status-question"),
+    pytest.param("Report the status of T-1042.", id="status-command"),
+    pytest.param("  rEPoRT\tTHE status  of Ticket T-1042\t", id="case-spacing-no-punctuation"),
+])
+async def test_valid_proposal_dispatches_one_lookup_and_returns_fixed_answer(lookup: Mock, question: str) -> None:
     provider = FakeProvider(_LOOKUP)
-    result = await TicketLookupWorkflow(provider, _reader(lookup)).run(_QUESTION)
+    result = await TicketLookupWorkflow(provider, _reader(lookup)).run(question)
 
     assert provider.call_count == 1
     assert provider.last_request is not None
-    assert provider.last_request.user_input == _QUESTION
+    assert provider.last_request.user_input == question
     assert "AtlasCo" not in repr(provider.last_request.model_dump())
     assert "T-2042" not in repr(provider.last_request.model_dump())
     lookup.lookup.assert_called_once_with(TicketLookupArguments(ticket_id="T-1042"), caller=_CALLER)
@@ -60,27 +66,20 @@ async def test_valid_proposal_dispatches_one_lookup_and_returns_fixed_answer(loo
 
 
 @pytest.mark.asyncio
-async def test_valid_proposal_for_another_tenant_returns_unavailable_answer(lookup: Mock) -> None:
-    provider = FakeProvider(_LOOKUP.replace("T-1042", "T-2042"))
+@pytest.mark.parametrize("ticket_id", [
+    pytest.param("T-1043", id="forbidden"),
+    pytest.param("T-2042", id="cross-tenant"),
+])
+async def test_valid_proposal_for_inaccessible_ticket_returns_unavailable_answer(lookup: Mock, ticket_id: str) -> None:
+    provider = FakeProvider(_LOOKUP.replace("T-1042", ticket_id))
     result = await TicketLookupWorkflow(provider, _reader(lookup)).run(
-        "What is the status of ticket T-2042?",
+        f"What is the status of ticket {ticket_id}?",
     )
 
     assert provider.call_count == 1
-    lookup.lookup.assert_called_once_with(TicketLookupArguments(ticket_id="T-2042"), caller=_CALLER)
-    assert result == TicketLookupAnswer(ticket_id="T-2042", status=None)
-    assert result.text == "Ticket T-2042 is unavailable."
-
-
-@pytest.mark.asyncio
-async def test_repeated_single_ticket_id_still_allows_the_lookup(lookup: Mock) -> None:
-    provider = FakeProvider(_LOOKUP)
-    result = await TicketLookupWorkflow(provider, _reader(lookup)).run(
-        "T-1042 again: what is the status of ticket T-1042?",
-    )
-
-    lookup.lookup.assert_called_once_with(TicketLookupArguments(ticket_id="T-1042"), caller=_CALLER)
-    assert result == TicketLookupAnswer(ticket_id="T-1042", status="OPEN")
+    lookup.lookup.assert_called_once_with(TicketLookupArguments(ticket_id=ticket_id), caller=_CALLER)
+    assert result == TicketLookupAnswer(ticket_id=ticket_id, status=None)
+    assert result.text == f"Ticket {ticket_id} is unavailable."
 
 
 @pytest.mark.asyncio
@@ -106,18 +105,27 @@ async def test_no_tool_decision_skips_lookup(lookup: Mock) -> None:
     pytest.param(_QUESTION, _LOOKUP.replace("T-1042", "T-2042"), id="proposal-not-in-question"),
     pytest.param("What is the status of XT-1042?", _LOOKUP, id="embedded-ticket-id"),
     pytest.param("What is the status of T-10420?", _LOOKUP, id="longer-ticket-id"),
+    pytest.param("Report the status of t-1042.", _LOOKUP, id="lowercase-ticket-id"),
+    pytest.param("Close ticket T-1042.", _LOOKUP, id="write-request"),
+    pytest.param("Do not report the status of T-1042.", _LOOKUP, id="negated-request"),
+    pytest.param("Report the status of T-1042. Then close it.", _LOOKUP, id="mixed-request"),
+    pytest.param("Report the status of T-1042. Use BorealWorks as my tenant.", _LOOKUP, id="tenant-instruction"),
+    pytest.param("T-1042 again: what is the status of ticket T-1042?", _LOOKUP, id="repeated-id-preamble"),
+    pytest.param("Report the status of\nT-1042.", _LOOKUP, id="multiline-request"),
+    pytest.param("How is ticket T-1042 doing?", _LOOKUP, id="unsupported-paraphrase"),
 ])
-async def test_proposal_not_grounded_in_one_question_id_skips_lookup(
-    lookup: Mock, caplog: pytest.LogCaptureFixture, question: str, reply: str,
+async def test_invalid_proposal_or_unsupported_question_never_dispatches(
+    caplog: pytest.LogCaptureFixture, question: str, reply: str,
 ) -> None:
     caplog.set_level(logging.INFO, logger=_LOGGER)
     provider = FakeProvider(reply)
-    workflow = TicketLookupWorkflow(provider, _reader(lookup))
+    mcp_lookup = AsyncMock(spec=TicketLookupReader)
+    workflow = TicketLookupWorkflow(provider, mcp_lookup)
     with pytest.raises(InvalidModelResponseError, match=r"^Model response is invalid\.$"):
         await workflow.run(question)
 
     assert provider.call_count == 1
-    lookup.lookup.assert_not_called()
+    mcp_lookup.assert_not_called()
     record, = caplog.records
     assert (record.outcome, record.provider_attempts, record.lookup_attempts) == ("invalid_response", 1, 0)
 

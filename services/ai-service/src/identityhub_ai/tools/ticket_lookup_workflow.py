@@ -36,7 +36,10 @@ _INSTRUCTIONS = (
     'To skip the lookup use {"decision":"no_tool"}.'
 )
 _POLICY = "Propose a lookup only for a ticket status question that names one ticket ID."
-_TICKET_ID = re.compile(r"(?<![A-Za-z0-9])T-[0-9]{4}(?![A-Za-z0-9])")
+_STATUS_QUESTION = re.compile(
+    r"(?ai:(?:what[ \t]+is|report)[ \t]+the[ \t]+status[ \t]+of[ \t]+(?:ticket[ \t]+)?)"
+    r"(?P<ticket_id>T-[0-9]{4})[?.]?"
+)
 
 
 class TicketLookupReader(Protocol):
@@ -85,7 +88,8 @@ class TicketLookupWorkflow:
                 outcome = "no_tool"
                 return decision
 
-            if _question_ticket_ids(question) != {decision.arguments.ticket_id}:
+            status_question = _STATUS_QUESTION.fullmatch(question.strip())
+            if status_question is None or status_question["ticket_id"] != decision.arguments.ticket_id:
                 raise InvalidModelResponseError()
 
             outcome = "lookup_error"
@@ -123,7 +127,3 @@ class TicketLookupWorkflow:
                     "outcome": outcome,
                 },
             )
-
-
-def _question_ticket_ids(question: str) -> frozenset[str]:
-    return frozenset(_TICKET_ID.findall(question))
