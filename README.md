@@ -126,5 +126,6 @@ flowchart TD
 
 ## Project documentation
 
+- [Business vision and scope](docs/requirements/business-vision-and-scope.md) defines the approved industrial maintenance pilot, responsibilities and ERP boundaries.
 - [Architecture decision records](docs/decisions/) explain the contracts, implementation choices and trade-offs.
 - [Historical ticket lookup evaluation](tests/evaluation/ticket-lookup-v1.md#live-model-workflow-evaluation) records the original model replies, access outcomes and timings.
