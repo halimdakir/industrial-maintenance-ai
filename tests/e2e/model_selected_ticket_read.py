@@ -205,18 +205,18 @@ async def _wait_for_port_closed(port: int) -> None:
     # Use one bounded attempt so a short per-attempt timeout cannot mask the refusal.
     try:
         async with asyncio.timeout(_PORT_CLOSE_TIMEOUT_SECONDS):
-            _, writer = await asyncio.open_connection("127.0.0.1", port)
-    except ConnectionRefusedError:
-        return
+            try:
+                _, writer = await asyncio.open_connection("127.0.0.1", port)
+            except ConnectionRefusedError:
+                return
+            writer.close()
+            await writer.wait_closed()
     except TimeoutError:
         raise RuntimeError(
             f"Loopback port {port} did not refuse connections within "
             f"{_PORT_CLOSE_TIMEOUT_SECONDS:.0f} seconds."
         ) from None
-    else:
-        writer.close()
-        await writer.wait_closed()
-        raise RuntimeError(f"Loopback port {port} is still accepting connections.")
+    raise RuntimeError(f"Loopback port {port} is still accepting connections.")
 
 
 async def _wait_for_mcp_exit(process: Any) -> None:
