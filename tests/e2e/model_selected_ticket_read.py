@@ -23,6 +23,7 @@ import sys
 import tempfile
 from collections import deque
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,11 @@ sys.path.insert(0, str(_SERVICE_SRC))
 try:
     import anyio
     import httpx  # noqa: F401  # The MCP server child needs HTTPX for the Java backend.
-    from identityhub_ai.errors import InvalidModelResponseError, TicketLookupExecutionError
+    from identityhub_ai.errors import (
+        InvalidModelResponseError,
+        TicketLookupExecutionError,
+        TicketLookupTimeoutError,
+    )
     from identityhub_ai.mcp_adapter import client as mcp_client
     from identityhub_ai.providers.fake_provider import FakeProvider
     from identityhub_ai.tools.ticket_lookup import (
@@ -282,48 +287,81 @@ async def _run_access_cases(
         print(f"{ticket_id}: {outcome} ({answer.text})")
 
 
-async def _run_cancelled_lookup_case(
-    port: int, recorder: _McpRecorder, audit: _Audit,
-) -> None:
+async def _run_interrupted_backend_case(
+    recorder: _McpRecorder, audit: _Audit, *, cancel: bool,
+) -> int:
     audit.records.clear()
     before = len(recorder.processes)
     provider = FakeProvider(_proposal("T-1042"))
-    lookup_started = asyncio.Event()
+    request_received, connection_closed = asyncio.Event(), asyncio.Event()
+    requests: list[bytes] = []
 
-    async def read_ticket(arguments: TicketLookupArguments) -> TicketLookupResult | None:
-        lookup_started.set()
-        return await mcp_client.lookup_ticket(arguments, java_port=port)
-
-    task = asyncio.create_task(
-        TicketLookupWorkflow(provider, read_ticket).run(
-            "What is the status of ticket T-1042?",
-        ),
-    )
-    try:
-        async with asyncio.timeout(_STARTUP_TIMEOUT_SECONDS):
-            await asyncio.wait_for(lookup_started.wait(), _EXIT_TIMEOUT_SECONDS)
-            while len(recorder.processes) == before:
-                await asyncio.sleep(0.01)
-        task.cancel()
+    async def stall(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
-            await asyncio.wait_for(task, _EXIT_TIMEOUT_SECONDS)
-        except asyncio.CancelledError:
-            pass
-        else:
-            raise RuntimeError("A cancelled lookup completed normally.")
-    finally:
-        if not task.done():
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+            requests.append(await reader.readuntil(b"\r\n\r\n"))
+            request_received.set()
+            # Keep the HTTP response pending until cancellation or the backend deadline.
+            with suppress(ConnectionResetError):
+                _expect(await reader.read(1), b"", "Stalled HTTP connection closed")
+        finally:
+            writer.close()
+            with suppress(ConnectionResetError):
+                await writer.wait_closed()
+        connection_closed.set()
 
-    _expect(provider.call_count, 1, "Cancelled lookup provider attempts")
-    _expect(len(recorder.processes), before + 1, "Cancelled lookup MCP child count")
+    async with asyncio.timeout(_STARTUP_TIMEOUT_SECONDS):
+        async with asyncio.TaskGroup() as handlers:
+            def on_connect(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+                handlers.create_task(stall(reader, writer))
+
+            async with await asyncio.start_server(on_connect, "127.0.0.1", 0) as listener:
+                port = listener.sockets[0].getsockname()[1]
+                task = asyncio.create_task(
+                    TicketLookupWorkflow(provider, _reader(port)).run(
+                        "What is the status of ticket T-1042?",
+                    ),
+                )
+                caller = asyncio.current_task()
+                assert caller is not None
+                try:
+                    await request_received.wait()
+                    _expect(
+                        requests[0].split(b"\r\n", 1)[0], b"GET /api/v1/tickets/T-1042 HTTP/1.1",
+                        "In-flight HTTP request",
+                    )
+                    if cancel:
+                        task.cancel()
+                    try:
+                        await task
+                    except asyncio.CancelledError:
+                        if not cancel or caller.cancelling():
+                            raise
+                    except TicketLookupTimeoutError as error:
+                        if cancel:
+                            raise
+                        _expect(str(error), "Ticket lookup timed out.", "Fixed backend timeout")
+                    else:
+                        raise RuntimeError("The stalled lookup completed normally.")
+                    await connection_closed.wait()
+                finally:
+                    if not task.done():
+                        task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+
+    _expect(len(requests), 1, "Stalled HTTP request count")
+    _expect(provider.call_count, 1, "Interrupted lookup provider calls")
+    _expect(len(recorder.processes), before + 1, "Interrupted lookup MCP child count")
     await _wait_for_mcp_exit(recorder.processes[-1])
     workflow_event = _events(audit, _WORKFLOW_LOGGER)
-    _expect(workflow_event.outcome, "cancelled", "Cancelled lookup workflow outcome")
-    _expect(workflow_event.provider_attempts, 1, "Cancelled lookup provider attempts")
-    _expect(workflow_event.lookup_attempts, 1, "Cancelled lookup lookup attempts")
-    print("Cancelled lookup: MCP child exited after cleanup.")
+    _expect(workflow_event.outcome, "cancelled" if cancel else "lookup_timeout", "Workflow outcome")
+    _expect(workflow_event.provider_attempts, 1, "Interrupted lookup provider attempts")
+    _expect(workflow_event.lookup_attempts, 1, "Interrupted lookup attempts")
+    adapter_event = _events(audit, mcp_client.__name__)
+    _expect(adapter_event.outcome, "cancelled" if cancel else "backend_timeout", "MCP outcome")
+    _expect(adapter_event.tool_attempts, 1, "Interrupted lookup MCP attempts")
+    label = "In-flight cancellation" if cancel else "Backend HTTP timeout"
+    print(f"{label}: one GET, HTTP connection closed, MCP child exited, expected outcome.")
+    return port
 
 
 async def _run_rejected_proposal_case(
@@ -377,9 +415,9 @@ async def _run_failure_case(
     print("Stopped Java API: fixed lookup failure after one MCP attempt.")
 
 
-def _verify_launches(recorder: _McpRecorder, port: int) -> None:
-    _expect(len(recorder.processes), len(_ACCESS_CASES) + 2, "Total MCP child count")
-    for command in recorder.commands:
+def _verify_launches(recorder: _McpRecorder, ports: list[int]) -> None:
+    _expect(len(recorder.processes), len(ports), "Total MCP child count")
+    for command, port in zip(recorder.commands, ports, strict=True):
         _expect(
             command[1:6],
             ["-E", "-s", "-B", "-m", _SERVER_MODULE],
@@ -408,7 +446,8 @@ async def _check(java: Path, jar: Path) -> None:
             drain = asyncio.create_task(_drain_output(child.stdout))
             try:
                 await _run_access_cases(port, recorder, audit)
-                await _run_cancelled_lookup_case(port, recorder, audit)
+                cancel_port = await _run_interrupted_backend_case(recorder, audit, cancel=True)
+                timeout_port = await _run_interrupted_backend_case(recorder, audit, cancel=False)
                 await _run_rejected_proposal_case(port, recorder, audit)
             finally:
                 await _stop_java(child)
@@ -420,7 +459,7 @@ async def _check(java: Path, jar: Path) -> None:
             await _wait_for_port_closed(port)
             print(f"Java child reaped; loopback port {port} is closed.")
             await _run_failure_case(port, recorder, audit)
-            _verify_launches(recorder, port)
+            _verify_launches(recorder, [port] * len(_ACCESS_CASES) + [cancel_port, timeout_port, port])
     finally:
         try:
             await _stop_mcp_children(recorder.processes)

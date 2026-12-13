@@ -9,7 +9,8 @@ from mcp import MCPError, types
 from mcp.server import Server, ServerRequestContext
 from pydantic import ValidationError
 
-from identityhub_ai.mcp_adapter.contracts import LOOKUP_TOOL_NAME, TicketLookupResponse
+from identityhub_ai.errors import TicketLookupTimeoutError
+from identityhub_ai.mcp_adapter.contracts import LOOKUP_TIMEOUT_CODE, LOOKUP_TOOL_NAME, TicketLookupResponse
 from identityhub_ai.mcp_adapter.stdio import serve_stdio
 from identityhub_ai.tools.synthetic_ticket_lookup import SyntheticCallerContext, SyntheticTicketLookup
 from identityhub_ai.tools.ticket_lookup import TicketLookupArguments, TicketLookupResult
@@ -63,6 +64,12 @@ def _create_server(
 
         try:
             response = TicketLookupResponse(ticket=await read_ticket(arguments))
+        except TicketLookupTimeoutError:
+            return types.CallToolResult(
+                is_error=True,
+                structured_content={"code": LOOKUP_TIMEOUT_CODE},
+                content=[types.TextContent(type="text", text=str(TicketLookupTimeoutError()))],
+            )
         except ValidationError:
             return _tool_error("Invalid ticket lookup result.")
         except Exception:

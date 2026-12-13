@@ -84,6 +84,18 @@ async def test_java_failure_is_a_fixed_tool_error_without_fallback(
     assert "synthetic backend detail" not in caplog.text
 
 
+async def test_java_timeout_has_a_fixed_tool_error_code() -> None:
+    def handle(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("synthetic backend detail")
+
+    async with _client(httpx.MockTransport(handle)) as client:
+        result = await client.call_tool("lookup_ticket", _ARGUMENTS)
+
+    assert result.is_error is True
+    assert result.structured_content == {"code": "TICKET_LOOKUP_TIMEOUT"}
+    assert result.content == [types.TextContent(type="text", text="Ticket lookup timed out.")]
+
+
 async def test_unsupported_tool_and_caller_scope_never_reach_java() -> None:
     def handle(_request: httpx.Request) -> httpx.Response:
         pytest.fail("Invalid tool calls must not reach Java")

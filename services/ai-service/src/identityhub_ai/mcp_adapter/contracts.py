@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from identityhub_ai.tools.ticket_lookup import TicketLookupResult
 
 LOOKUP_TOOL_NAME = "lookup_ticket"
+LOOKUP_TIMEOUT_CODE = "TICKET_LOOKUP_TIMEOUT"
 
 
 class TicketLookupLimits(BaseModel):

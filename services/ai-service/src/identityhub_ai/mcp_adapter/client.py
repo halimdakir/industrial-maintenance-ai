@@ -16,7 +16,12 @@ from mcp.client.stdio import TransportStreams
 from pydantic import ValidationError
 
 from identityhub_ai.errors import InvalidLookupInputError, TicketLookupExecutionError, TicketLookupTimeoutError
-from identityhub_ai.mcp_adapter.contracts import LOOKUP_TOOL_NAME, TicketLookupLimits, TicketLookupResponse
+from identityhub_ai.mcp_adapter.contracts import (
+    LOOKUP_TIMEOUT_CODE,
+    LOOKUP_TOOL_NAME,
+    TicketLookupLimits,
+    TicketLookupResponse,
+)
 from identityhub_ai.tools.ticket_lookup import TicketLookupArguments, TicketLookupResult
 
 _PROTOCOL_VERSION = "2026-07-28"
@@ -73,6 +78,9 @@ async def lookup_ticket(
     except asyncio.CancelledError:
         outcome = "cancelled"
         raise
+    except TicketLookupTimeoutError:
+        outcome = "timeout" if loop.time() >= expires_at else "backend_timeout"
+        raise
     except Exception:
         if loop.time() >= expires_at:
             outcome = "timeout"
@@ -88,7 +96,15 @@ async def lookup_ticket(
 def _read_result(
     result: types.CallToolResult, arguments: TicketLookupArguments, max_bytes: int,
 ) -> TicketLookupResult | None:
-    if result.is_error or len(result.model_dump_json(by_alias=True).encode("utf-8")) > max_bytes:
+    if len(result.model_dump_json(by_alias=True).encode("utf-8")) > max_bytes:
+        raise TicketLookupExecutionError()
+    if result.is_error:
+        timeout = TicketLookupTimeoutError()
+        if (
+            result.structured_content == {"code": LOOKUP_TIMEOUT_CODE}
+            and result.content == [types.TextContent(type="text", text=str(timeout))]
+        ):
+            raise timeout
         raise TicketLookupExecutionError()
     try:
         response = TicketLookupResponse.model_validate(result.structured_content)

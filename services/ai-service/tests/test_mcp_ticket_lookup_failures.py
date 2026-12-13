@@ -61,8 +61,10 @@ async def test_bad_reply_fails_after_one_call_and_redacts_diagnostics(
 ) -> None:
     trace, children = start_peer(scenario)
     caplog.set_level(logging.INFO)
+    # Leave room for subprocess startup so this test reaches response validation.
+    limits = TicketLookupLimits(timeout_seconds=15)
     with pytest.raises(TicketLookupExecutionError, match=r"^Ticket lookup failed\.$"):
-        await adapter.lookup_ticket(_ARGUMENTS)
+        await adapter.lookup_ticket(_ARGUMENTS, limits=limits)
 
     call, = trace.read_text(encoding="utf-8").splitlines()
     assert call.startswith("call ")
@@ -145,6 +147,29 @@ def test_complete_result_limit_counts_utf8_bytes_at_the_boundary() -> None:
     assert adapter._read_result(reply, _ARGUMENTS, length) is None
     with pytest.raises(TicketLookupExecutionError):
         adapter._read_result(reply, _ARGUMENTS, length - 1)
+
+
+@pytest.mark.parametrize(("is_error", "payload", "message", "max_bytes", "expected"), [
+    (True, {"code": "TICKET_LOOKUP_TIMEOUT"}, "Ticket lookup timed out.", 1_024, TicketLookupTimeoutError),
+    (True, None, "Ticket lookup timed out.", 1_024, TicketLookupExecutionError),
+    (True, {"code": "UNKNOWN"}, "Ticket lookup timed out.", 1_024, TicketLookupExecutionError),
+    (True, {"code": "TICKET_LOOKUP_TIMEOUT", "extra": True}, "Ticket lookup timed out.", 1_024,
+     TicketLookupExecutionError),
+    (True, {"code": "TICKET_LOOKUP_TIMEOUT"}, "synthetic backend detail", 1_024, TicketLookupExecutionError),
+    (True, {"code": "TICKET_LOOKUP_TIMEOUT"}, "Ticket lookup timed out.", 64, TicketLookupExecutionError),
+    (False, {"code": "TICKET_LOOKUP_TIMEOUT"}, "Ticket lookup timed out.", 1_024, TicketLookupExecutionError),
+])
+def test_recognizes_only_the_bounded_backend_timeout_envelope(
+    is_error: bool, payload: dict[str, object] | None, message: str, max_bytes: int,
+    expected: type[TicketLookupExecutionError],
+) -> None:
+    reply = types.CallToolResult(
+        is_error=is_error, structured_content=payload, content=[types.TextContent(type="text", text=message)],
+    )
+    with pytest.raises(expected) as caught:
+        adapter._read_result(reply, _ARGUMENTS, max_bytes)
+    assert type(caught.value) is expected
+    assert "synthetic backend detail" not in str(caught.value)
 
 
 @pytest.mark.parametrize("settings", [
