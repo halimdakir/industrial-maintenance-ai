@@ -1,10 +1,10 @@
 # IdentityHub AI — Architecture
 
-**Updated:** 2026-12-12
+**Updated:** 2026-12-13
 
 **Scope:** Accepted project boundaries, the implemented Python AI components and synthetic Java ticket API, and proposed system design.
 
-The [product overview](../README.md) describes business scenarios, target capabilities and implementation status. This document details component responsibilities, security boundaries and unresolved implementation decisions. Use the [ADR template](decisions/0000-template.md) when a consequential mechanism is selected.
+The [product overview](../README.md) includes setup, usage and the target architecture. This document describes the trust boundaries and outstanding design choices. Use the [ADR template](decisions/0000-template.md) to record new decisions.
 
 ## Status and authority
 
@@ -13,10 +13,16 @@ The [product overview](../README.md) describes business scenarios, target capabi
 | Accepted project requirements and boundaries | Keycloak owns identity management. Java owns business authorization, durable actions and approval enforcement; Python owns AI orchestration without independent authorization authority. Tenant isolation and explicit approval of agent-requested business writes are required. |
 | Proposed architecture | Service topology, tenant model, delegation mechanism, storage layout, workflow framework, client authentication and deployment details below require decisions before their implementation. |
 | Accepted ADRs | [Offline classification](decisions/0002-offline-ticket-classification.md) · [Read-only ticket lookup](decisions/0003-read-only-ticket-lookup.md) · [Classification CLI and local inference](decisions/0009-classification-cli-and-local-inference.md) · [Python service package layout](decisions/0010-python-service-package-layout.md) · [Java ticket API](decisions/0011-enterprise-ticket-api.md) |
-| Implemented functionality | The Python classifier builds a bounded request, calls the injected provider once, and validates the response. The local MCP adapter exposes the synthetic lookup over stdio, and trusted startup configuration can select the Java-backed handler without a synthetic fallback. The model-selected workflow requires the proposed ticket ID to be the only distinct ID in the question, reads through an injected asynchronous boundary, revalidates the result and returns a fixed answer with a safe audit outcome. The Ollama adapter defaults to the classification schema and accepts a trusted response schema. The Java service exposes a read-only ticket API in an explicit loopback profile, and a bounded Python client reads it over HTTP. |
-| Verified results | On 2026-12-09 all 388 Python tests and 17 Java tests passed offline. Python exercised all four synthetic access outcomes against the executable Java JAR. Two clean JAR builds produced matching SHA-256 hashes. On 2026-12-12, all 423 Python tests passed offline, and the reusable cross-process check passed against the executable JAR. It returned `OPEN` for permitted `T-1042`; forbidden `T-1043`, cross-tenant `T-2042` and missing `T-9999` returned unavailable. A cancelled lookup reaped its MCP child, a rejected proposal started no MCP child, a stopped Java API produced the fixed lookup failure, and the check confirmed MCP child exit and Java port closure. The workflow suite also covers caller cancellation during lookup. The Java suite passed 17 tests offline. A separately authorized seven-case CPU evaluation then ran the pinned Qwen model through the workflow, MCP child and JAR: four of seven model decisions matched, the ID gate rejected the general and ambiguous proposals with zero reads, the write request produced only a permitted status read, no forbidden or cross-tenant status was disclosed, and all five MCP children exited with code 0. |
+| Implemented functionality | Python classifies tickets and orchestrates a single read-only lookup. The Java API serves a fixed synthetic caller on IPv4 loopback. Authenticated service integration is planned. |
 
-The diagram and requirements below describe the target system. The model-selected workflow is implemented for deterministic offline verification, including a reusable cross-process check through the real MCP child and executable Java JAR. A bounded live model evaluation has also run against the pinned local model. Authenticated service integration remains planned.
+### Current ticket read path
+
+1. An asynchronous provider returns a JSON proposal. Python validates the decision and arguments. A lookup requires a supported status question with exactly the proposed ticket ID.
+2. The MCP client discovers the fixed tool over stdio. Trusted startup configuration selects the backend. In Java mode the child sends a single GET containing the ticket ID to the loopback API.
+3. Java checks the fixture caller's tenant and permitted IDs. A denied or missing ticket yields the same unavailable response. A Java failure ends the lookup without a fixture fallback.
+4. Python validates the returned ID and status and formats the answer. The workflow and MCP client each record an opaque request ID, elapsed time, attempt counts and an outcome.
+
+The in-memory reader supports isolated tests. The [cross-process check](../tests/e2e/model_selected_ticket_read.py) exercises the Java-backed route, and the [offline replay](../tests/evaluation/ticket-lookup-replay.md) isolates the effect of the question check on archived replies.
 
 ## Product scope and engineering requirements
 
@@ -28,7 +34,7 @@ Initial delivery targets secure read-only business access, followed by cited doc
 
 ## Proposed logical design
 
-The diagram shows responsibilities and trust crossings, not a list of services to create immediately.
+The proposed design adds authenticated requests and scoped delegation to the current synthetic flow.
 
 ```mermaid
 flowchart LR
@@ -115,20 +121,17 @@ Threat modeling begins with each new boundary. Security regression testing, eval
 
 The selected split pairs Java/Spring business APIs and transactions with Python model integration and retrieval orchestration. It adds interservice contracts, authentication and tracing requirements while keeping business authority in Java. An all-Java implementation would reduce runtime and interservice complexity; an all-Python implementation could also consolidate deployment but would replace the selected Java/Spring business layer. Neither alternative removes the need to separate business authorization from AI orchestration. Changes require an architectural decision supported by technical and operational evidence.
 
-The following ADR topics include unresolved product design questions. The local inference benchmark verified the pinned client, runtime and model combination and informed the initial 35-second Ollama deadline. [CPU benchmark](../tests/evaluation/ollama-cpu-baseline.md)
+The following topics remain open. The local classification deadline is documented in [ADR-0009](decisions/0009-classification-cli-and-local-inference.md).
 
 | ADR topic | Decision to resolve and meaningful alternative |
 |---|---|
 | 0001 — Scope and boundaries | Document the accepted responsibility split and decide process/API boundaries; compare one Java API plus one Python service with further decomposition and single-language alternatives |
-| 0002 — Provider adapter | Initial offline design accepted; live-provider SDK, data handling and operational budgets remain to be selected and verified against a framework-based alternative |
-| [0003 — Read-only ticket lookup](decisions/0003-read-only-ticket-lookup.md) | The synthetic lookup and its optional stdio adapter are implemented and verified with MCP `2026-07-28` and the official Python SDK `mcp==2.3.0`. Trusted startup selection can bind the same tool to the Java-backed handler. |
+| 0002 — Provider adapter | Choose data handling rules and operational budgets for any hosted provider. Compare a direct adapter with a framework integration. |
 | 0004 — Identity/tenant model | Shared realm versus realm per tenant; membership/ACL authority, scoped delegation, revocation and browser authentication |
 | 0005 — RAG data model | PostgreSQL/pgvector/full-text versus separate vector storage; schema/role ownership, migrations, ACL propagation and row-level security |
 | 0006 — Agent orchestration | Persisted bounded state machine versus LangGraph; authoritative approval schema, checkpoints, replay, recovery and retention |
 | 0007 — Graph adoption | Relational joins/hybrid retrieval versus Neo4j/GraphRAG on a labeled relationship question set; keep/reject based on evidence |
 | 0008 — Operations | Compose and CI first; workload, latency, cost and availability targets; criteria and authorization for Kubernetes/cloud, backups and eventing |
-
-Python 3.11.9 and optional MCP SDK 2.3.0 were verified on Windows x64. Stdio tests covered discovery, scoped reads, protocol errors, invalid results, size limits, timeout, cancellation and subprocess cleanup. With MCP imports disabled for the test process, all 324 existing tests passed and the four MCP test modules skipped. Verify official release documentation, compatibility and security support before introducing dependencies, and record tested versions and integration results.
 
 ## Implementation milestones and repository structure
 
@@ -139,7 +142,7 @@ The Python service groups classification, concrete model providers and read-only
 | Documentation foundation | `README.md`, `.gitignore`, `docs/architecture.md` and `docs/decisions/` |
 | Provider integration | `services/ai-service/`, including its own tests and dependency definition |
 | Evaluation fixtures and baselines | `data/synthetic/`, `tests/evaluation/`; keep curated cases/baselines trackable |
-| Java integration | `services/enterprise-api/`; `tests/e2e/` when cross-component scenarios exist |
+| Java integration | `services/enterprise-api/` and cross-process checks in `tests/e2e/` |
 | Local IAM and infrastructure | `keycloak/realm-config/`, `infra/compose/` |
 | Repeatable automated checks | `.github/workflows/` |
 | Advanced IAM / client milestones | `keycloak/providers/`, `frontend/` |
