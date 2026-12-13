@@ -1,6 +1,8 @@
-# IdentityHub AI
+# Industrial Maintenance AI
 
-IdentityHub AI is an enterprise assistant under development. It classifies IT support tickets and answers status questions about individual tickets. The current implementation uses synthetic data for two fictional organizations, AtlasCo and BorealWorks.
+Industrial Maintenance AI is a platform under development for a French provider that services packaging machinery. The [planned pilot](docs/requirements/business-vision-and-scope.md) follows breakdowns from the first report through repeat visits, customer updates and closure.
+
+The first planned maintenance feature is authenticated status lookup in French. The runnable examples below use the existing English IT ticket workflow with synthetic data for AtlasCo and BorealWorks. The original `identityhub_ai` package name remains in use.
 
 ## What works today
 
@@ -74,13 +76,13 @@ The diagram includes planned services and integrations. The [architecture docume
 
 ```mermaid
 flowchart TD
-    USER["Enterprise users"] --> UI["Enterprise AI Portal<br/>React · TypeScript"]
+    USER["Customers and maintenance staff"] --> UI["Maintenance portal<br/>React · TypeScript"]
     UI <-->|"OIDC login / SSO"| KC["Identity & Access Management<br/>Keycloak · OAuth 2.0 · OIDC · MFA"]
     UI -->|"Authenticated API requests"| API
     API -.->|"Trusted issuer / JWKS"| KC
 
     subgraph BACKEND["Enterprise application services"]
-        API["Enterprise API<br/>Java · Spring Boot · Spring Security<br/>Business authorization · Approvals · Audit"]
+        API["Maintenance API<br/>Java · Spring Boot · Spring Security<br/>Business authorization · Approvals · Audit"]
         AI["AI Orchestration Service<br/>Python · FastAPI<br/>LLM integration · Agents · Memory"]
         API <-->|"Authenticated service calls / scoped delegation"| AI
         MCP["MCP Tool Adapter<br/>Typed tools · Validated execution"]
@@ -90,7 +92,9 @@ flowchart TD
         AI <--> RAG
     end
 
-    API <-->|"Business data / durable approvals"| DB[("PostgreSQL<br/>Business storage")]
+    API <-->|"Requests, visits and approvals"| DB[("PostgreSQL<br/>Business storage")]
+    API -->|"Read local stock"| ERP["ERP"]
+    API -->|"Read external availability"| SUP["Suppliers"]
     AI <-->|"Scoped memory / workflow checkpoints"| STATE[("AI state storage<br/>PostgreSQL")]
     RAG <-->|"Authorized retrieval"| VECTOR[("Knowledge index<br/>PostgreSQL · pgvector")]
     AI <-->|"Bounded inference / structured outputs"| LLM["LLM Provider<br/>Ollama · hosted alternatives"]
@@ -117,15 +121,16 @@ flowchart TD
 
 | Milestone | Target deliverable |
 | --- | --- |
-| AI integration and tools | Structured model responses and a local assistant interacting with typed tools through MCP. |
-| Enterprise API and IAM | Java business APIs, Keycloak authentication, secure service integration and tenant-aware authorization. |
-| Enterprise knowledge | Document ingestion, hybrid RAG, access-filtered retrieval and verifiable citations. |
-| Workflow automation | Stateful agents, conversational memory, approval enforcement and safe recovery. |
-| Advanced retrieval and evaluation | Measured retrieval quality, security regression tests and assessment of graph-enhanced retrieval. |
-| Product integration and operations | Enterprise portal, advanced IAM extensions, reproducible deployment, automated tests and monitoring. |
+| French status lookup | A signed-in customer sees the published update for an authorized request without needing AI. |
+| Breakdown handling | Support records reports, staff coordinate authorized visits, and the service manager checks follow-up and notification before closure. |
+| Parts availability | Compare a simulated ERP stock observation with two supplier responses while preserving units and uncertainty. |
+| Assisted intake | Compare reviewed French drafts with manual entry for accuracy and handling time. |
+| Later capabilities | Evaluate access-controlled manual search and approval-based workflows against simpler alternatives. |
 
 ## Project documentation
 
-- [Business vision and scope](docs/requirements/business-vision-and-scope.md) defines the approved industrial maintenance pilot, responsibilities and ERP boundaries.
+- [Business vision and scope](docs/requirements/business-vision-and-scope.md) is the approved baseline. The next two entries group the six supporting drafts for review.
+- [Domain glossary](docs/requirements/domain-glossary.md) · [Breakdown workflow](docs/requirements/breakdown-workflow.md) · [Authorization matrix](docs/requirements/authorization-matrix.md)
+- [Functional requirements](docs/requirements/functional-requirements.md) · [Quality and supplier requirements](docs/requirements/non-functional-requirements.md) · [AI use cases and evaluation](docs/requirements/ai-use-cases-and-evaluation.md)
 - [Architecture decision records](docs/decisions/) explain the contracts, implementation choices and trade-offs.
 - [Historical ticket lookup evaluation](tests/evaluation/ticket-lookup-v1.md#live-model-workflow-evaluation) records the original model replies, access outcomes and timings.

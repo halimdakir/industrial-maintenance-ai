@@ -1,8 +1,8 @@
-# IdentityHub AI — Architecture
+# Industrial Maintenance AI | Architecture
 
 **Updated:** 2026-12-13
 
-**Scope:** Accepted project boundaries, the implemented Python AI components and synthetic Java ticket API, and proposed system design.
+The [approved pilot](requirements/business-vision-and-scope.md) covers breakdowns for independent industrial customers. The current software demonstrates classification and read-only lookup on synthetic English IT tickets.
 
 The [product overview](../README.md) includes setup, usage and the target architecture. This document describes the trust boundaries and outstanding design choices. Use the [ADR template](decisions/0000-template.md) to record new decisions.
 
@@ -10,7 +10,7 @@ The [product overview](../README.md) includes setup, usage and the target archit
 
 | Category | Current position |
 |---|---|
-| Accepted project requirements and boundaries | Keycloak owns identity management. Java owns business authorization, durable actions and approval enforcement; Python owns AI orchestration without independent authorization authority. Tenant isolation and explicit approval of agent-requested business writes are required. |
+| Accepted project requirements and boundaries | [ADR-0001](decisions/0001-maintenance-boundaries.md) records maintenance scope and ownership. Keycloak manages identity. Java authorizes operations and enforces approvals. Python orchestrates AI tasks within authorized scope. |
 | Proposed architecture | Service topology, tenant model, delegation mechanism, storage layout, workflow framework, client authentication and deployment details below require decisions before their implementation. |
 | Accepted ADRs | [Offline classification](decisions/0002-offline-ticket-classification.md) · [Read-only ticket lookup](decisions/0003-read-only-ticket-lookup.md) · [Classification CLI and local inference](decisions/0009-classification-cli-and-local-inference.md) · [Python service package layout](decisions/0010-python-service-package-layout.md) · [Java ticket API](decisions/0011-enterprise-ticket-api.md) |
 | Implemented functionality | Python classifies tickets and orchestrates a single read-only lookup. The Java API serves a fixed synthetic caller on IPv4 loopback. Authenticated service integration is planned. |
@@ -26,27 +26,44 @@ The in-memory reader supports isolated tests. The [cross-process check](../tests
 
 ## Product scope and engineering requirements
 
-Build one coherent assistant for the synthetic tenants AtlasCo and BorealWorks: cited document Q&A, authorized ticket lookup and explicitly approved workflow actions. Tenant isolation covers business data, documents, citations, conversation memory, workflow state and caches.
+Each customer organization is a tenant. A provider employee may serve several customers. Java must check current authority over the target record on every operation. Tenant isolation extends to documents, citations, conversation memory, workflow state and caches.
 
 Backend requirements include clear Java API contracts, transactions, concurrency, migrations, resilience, performance and diagnosable failures. Identity capabilities target OAuth/OIDC, SAML, federation and MFA, with Keycloak Authenticator/Event Listener/User Storage SPIs where integration requirements justify extensions. AI integration, structured outputs, MCP, RAG, bounded agents, memory, evaluation and AI security are central capabilities. Distributed eventing, clustering and cloud deployment remain conditional on operational requirements.
 
-Initial delivery targets secure read-only business access, followed by cited document retrieval and approved workflow actions. Expanded federation/SPI coverage, Infinispan clustering, Kubernetes, AWS/Azure and multi-region deployment require explicit scope, operational justification and verification. No production-scale or compliance claims follow from a local demonstration.
+### Maintenance pilot
+
+Start with a separate French read contract for existing synthetic service requests. Keep the [English ticket API](decisions/0011-enterprise-ticket-api.md) isolated on loopback. A failed authentication or maintenance lookup must never fall back to its fixture caller.
+
+| Responsibility | Operational boundary |
+|---|---|
+| Maintenance | Keep requests, work orders, assignments and visits in the modular Java application. A proposed transaction checks the current assignment when saving a report so a concurrent reassignment cannot silently bypass access checks. |
+| Customer communication | Own published revisions, recipients, delivery attempts and responses. Expose the permitted update for lookup and the relevant delivery evidence for closure. A successful delivery alone cannot establish acceptance. |
+| Parts and suppliers | Java adapters query approved sources outside the maintenance write transaction. Keep ERP stock and supplier observations separate. A failed source leaves its availability unconfirmed. |
+| AI assistance | Evaluate a reviewed intake draft separately. The manual path can proceed without a model, retrieval or a tool call. |
+
+These are logical boundaries within the pilot. Communication and supplier integration can expose in-process interfaces. Consider extracting a service if independent scaling or reliability requirements justify the additional failure modes.
+
+### Migration and rollback
+
+Keep the existing package names, English contracts, tests and [evaluation evidence](../tests/evaluation/ticket-lookup-replay.md). Verify the French contract with separate cases. If testing reveals unauthorized access, withdraw the new route and retain the existing manual process with identity and access checks. Disable a failing integration independently, preserve recorded observations and never present stale stock as current. Reconcile any records entered during an interruption before resuming writes.
 
 ## Proposed logical design
 
-The proposed design adds authenticated requests and scoped delegation to the current synthetic flow.
+The portal calls Java directly for ordinary status lookup. The AI and tool paths below apply only to separately enabled capabilities.
 
 ```mermaid
 flowchart LR
-    Client["CLI / later React UI"] -->|"sign-in"| KC["Keycloak"]
-    Client -->|"authenticated request / explicit approval"| Java["Java enterprise-api"]
+    Client["Maintenance portal"] -->|"sign-in"| KC["Keycloak"]
+    Client -->|"authenticated request"| Java["Java enterprise-api"]
     Java -->|"issuer and signing-key validation"| KC
     Java -->|"authenticated, scoped user context"| AI["Python ai-service"]
     AI -->|"authorized context only"| Model["Stub / approved model provider"]
     AI -->|"tenant and document ACL checks"| Retrieval[("Retrieval and checkpoint storage")]
     AI -->|"validated tool proposal"| MCP["MCP adapter"]
-    MCP -->|"scoped business call; Java rechecks"| Java
-    Java -->|"tickets, approvals and audit"| Business[("Business storage")]
+    MCP -->|"scoped call with fresh access check"| Java
+    Java -->|"requests, visits and communications"| Business[("Business storage")]
+    Java -->|"read local stock"| ERP["ERP"]
+    Java -->|"read external availability"| Suppliers["Suppliers"]
 ```
 
 Java's public entry points and business tool endpoints can belong to one application. MCP is an adapter boundary; it does not automatically need a separate deployable gateway. PostgreSQL may host separate local databases/schemas, but shared infrastructure does not imply shared credentials or unrestricted table access.
@@ -54,7 +71,7 @@ Java's public entry points and business tool endpoints can belong to one applica
 | Component | Responsibility | Must not do |
 |---|---|---|
 | Keycloak | Authentication, token issuance and identity lifecycle; advanced extensions and federation in their milestones | Replace business resource/operation authorization |
-| Java enterprise-api | Business validation, tenant/resource permissions, ticket APIs, authoritative approvals, durable actions, idempotency and business audit events | Trust a prompt, UI state or Python checkpoint as approval |
+| Java enterprise-api | Maintenance operations, tenant and resource permissions, partner access, approvals, durable actions, idempotency and business audit events | Trust a prompt, UI state or Python checkpoint as approval |
 | Python ai-service | Provider adapter, structured parsing, retrieval, bounded orchestration, evaluation and workflow checkpoints | Invent entitlements, grant permissions or bypass Java for business writes |
 | MCP adapter | Discover and expose allowlisted, typed capabilities backed by protected APIs | Treat tool annotations as access controls or use a universal privileged credential |
 | Retrieval/storage | Store provenance, chunks, embeddings and ACL metadata; enforce trusted access constraints before model use | Expose snippets or citations before checking access |
@@ -68,6 +85,7 @@ The exact propagation of Java-owned policy into retrieval remains a decision. Py
 |---|---|
 | Client to Java | Authenticate the caller; validate token signature, issuer, audience, expiry and relevant scopes/roles; resolve trusted tenant membership and resource permissions. Choose SPA/PKCE versus BFF/session design before browser implementation, including XSS/CSRF implications. |
 | Java to Keycloak | Pin an approved issuer and client/audience contract; define key rotation, availability and session/revocation behavior. Do not accept arbitrary issuer/JWKS URLs from requests. |
+| Java to ERP and suppliers | Check the employee’s entitlement before dispatch. Limit destinations, fields, response sizes and call duration. The [supplier simulation](requirements/non-functional-requirements.md#caller-and-partner-controls) proposes client signing and separate caller and partner quotas. |
 | Java to Python | Authenticate the workload and bind a verifiable subject, tenant, permissions/context lifetime and request correlation. Plain user/tenant headers or service identity alone are insufficient delegation. |
 | AI/MCP to Java tools | Validate allowlisted tool names and schemas, authenticate and authorize each operation, bound output/time/cost, and recheck current permissions at execution. |
 | Retrieval to tenant data | Apply tenant and document ACL constraints before content reaches a provider; enforce access to source/citation endpoints and handle permission changes and deletion. |
@@ -79,9 +97,11 @@ Initial provider and tool prototypes use deterministic stubs and synthetic fixtu
 
 ## Proposed read and write flows
 
-For a read, Java validates the caller and requested access before invoking Python with authenticated, scoped context. Python validates the response/tool proposal, enforces retrieval constraints from the accepted policy model and uses the least permitted context. Java authorizes any business tool lookup again. Citations must refer to retrieved, authorized sources; insufficient evidence produces abstention.
+**French status lookup.** Java validates the signed-in customer’s organization, relationship to the request, site and machine access, and any required case grant. Return only the published status, publication time and known next customer-facing action. Missing and inaccessible references give the same response. The [access scenarios](requirements/authorization-matrix.md#access-checks-for-the-pilot) cover revocation and isolation.
 
-For an agent-requested write:
+**Optional AI assistance.** Java checks access before invoking Python with authenticated, scoped context. Python validates the response and enforces retrieval constraints. Java authorizes any business tool lookup again. Citations must refer to retrieved, authorized sources. Abstain when evidence is insufficient. Compare direct API use with MCP for a shared read before adding new tools.
+
+The following sequence applies to a future agent-requested write with explicit human approval.
 
 1. Python produces a proposal with a bounded, validated action and arguments.
 2. Java validates the proposed business operation and stores its authoritative proposal/approval state.
@@ -125,7 +145,7 @@ The following topics remain open. The local classification deadline is documente
 
 | ADR topic | Decision to resolve and meaningful alternative |
 |---|---|
-| 0001 — Scope and boundaries | Document the accepted responsibility split and decide process/API boundaries; compare one Java API plus one Python service with further decomposition and single-language alternatives |
+| French maintenance contract | Define the published response before the first update, distinguish service failures from access denials and keep fixture identities out of authenticated requests. |
 | 0002 — Provider adapter | Choose data handling rules and operational budgets for any hosted provider. Compare a direct adapter with a framework integration. |
 | 0004 — Identity/tenant model | Shared realm versus realm per tenant; membership/ACL authority, scoped delegation, revocation and browser authentication |
 | 0005 — RAG data model | PostgreSQL/pgvector/full-text versus separate vector storage; schema/role ownership, migrations, ACL propagation and row-level security |
