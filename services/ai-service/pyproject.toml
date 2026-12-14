@@ -3,9 +3,9 @@ requires = ["setuptools==84.2.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "identityhub-ai-service"
+name = "industrial-maintenance-ai"
 version = "0.1.0"
-description = "Python ticket classification components for IdentityHub AI."
+description = "Python ticket classification components for Industrial Maintenance AI."
 requires-python = ">=3.11"
 dependencies = ["pydantic==2.14.4"]
 
@@ -16,7 +16,7 @@ mcp = ["mcp==2.3.0", "anyio==4.16.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["identityhub_ai", "identityhub_ai.*"]
+include = ["industrial_maintenance_ai", "industrial_maintenance_ai.*"]
 namespaces = false
 
 [tool.pytest.ini_options]

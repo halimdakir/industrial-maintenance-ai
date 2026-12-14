@@ -1,8 +1,8 @@
 import pytest
 from pydantic import ValidationError
 
-from identityhub_ai.classification_limits import ClassificationLimits
-from identityhub_ai.model_request import ModelRequest
+from industrial_maintenance_ai.classification_limits import ClassificationLimits
+from industrial_maintenance_ai.model_request import ModelRequest
 
 
 REQUEST_DATA = {

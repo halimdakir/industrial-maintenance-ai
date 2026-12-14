@@ -10,13 +10,13 @@ pytest.importorskip("mcp", reason="MCP adapter tests require the optional MCP lo
 
 from mcp import types
 
-from identityhub_ai.mcp_adapter.stdio import MAX_REQUEST_FRAME_BYTES
+from industrial_maintenance_ai.mcp_adapter.stdio import MAX_REQUEST_FRAME_BYTES
 
 
 @pytest.mark.asyncio
 async def test_stdio_protocol_errors_preserve_ids_and_tool_errors_are_results() -> None:
     child = await asyncio.create_subprocess_exec(
-        sys.executable, "-E", "-s", "-B", "-m", "identityhub_ai.mcp_adapter.server",
+        sys.executable, "-E", "-s", "-B", "-m", "industrial_maintenance_ai.mcp_adapter.server",
         cwd=Path(__file__).resolve().parents[1] / "src", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     )

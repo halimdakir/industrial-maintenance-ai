@@ -2,8 +2,8 @@ import asyncio
 
 import pytest
 
-from identityhub_ai.classification.ticket_classifier import TicketClassifier
-from identityhub_ai.model_request import ModelRequest
+from industrial_maintenance_ai.classification.ticket_classifier import TicketClassifier
+from industrial_maintenance_ai.model_request import ModelRequest
 
 
 @pytest.mark.asyncio

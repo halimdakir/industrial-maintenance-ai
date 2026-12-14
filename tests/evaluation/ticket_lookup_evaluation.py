@@ -6,8 +6,8 @@ import stat
 from pathlib import Path
 from typing import Any
 
-from identityhub_ai.errors import InvalidModelResponseError
-from identityhub_ai.tools.ticket_lookup_proposal import NoToolDecision, parse_ticket_lookup_decision
+from industrial_maintenance_ai.errors import InvalidModelResponseError
+from industrial_maintenance_ai.tools.ticket_lookup_proposal import NoToolDecision, parse_ticket_lookup_decision
 
 
 SNAPSHOT = Path(__file__).with_name("ticket-lookup-live-2026-12-12.json")

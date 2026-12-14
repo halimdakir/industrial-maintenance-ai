@@ -1,6 +1,6 @@
 openapi: 3.0.4
 info:
-  title: IdentityHub Synthetic Ticket API
+  title: Industrial Maintenance AI Synthetic Ticket API
   version: 0.1.0
   description: Read-only fixture API available only with the synthetic profile.
 servers:

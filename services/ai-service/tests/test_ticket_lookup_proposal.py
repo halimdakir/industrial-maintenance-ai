@@ -1,8 +1,8 @@
 import pytest
 
-from identityhub_ai.errors import InvalidModelResponseError
-from identityhub_ai.tools import ticket_lookup_proposal
-from identityhub_ai.tools.ticket_lookup_proposal import (
+from industrial_maintenance_ai.errors import InvalidModelResponseError
+from industrial_maintenance_ai.tools import ticket_lookup_proposal
+from industrial_maintenance_ai.tools.ticket_lookup_proposal import (
     NoToolDecision,
     TicketLookupProposal,
     parse_ticket_lookup_decision,

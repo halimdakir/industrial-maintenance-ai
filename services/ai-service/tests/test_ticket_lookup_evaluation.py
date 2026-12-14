@@ -5,12 +5,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from identityhub_ai.errors import InvalidModelResponseError, TicketLookupExecutionError
-from identityhub_ai.providers.fake_provider import FakeProvider
-from identityhub_ai.tools.synthetic_ticket_lookup import SyntheticCallerContext, SyntheticTicketLookup
-from identityhub_ai.tools.ticket_lookup import TicketLookupAnswer, TicketLookupArguments
-from identityhub_ai.tools.ticket_lookup_proposal import NoToolDecision
-from identityhub_ai.tools.ticket_lookup_workflow import TicketLookupWorkflow
+from industrial_maintenance_ai.errors import InvalidModelResponseError, TicketLookupExecutionError
+from industrial_maintenance_ai.providers.fake_provider import FakeProvider
+from industrial_maintenance_ai.tools.synthetic_ticket_lookup import SyntheticCallerContext, SyntheticTicketLookup
+from industrial_maintenance_ai.tools.ticket_lookup import TicketLookupAnswer, TicketLookupArguments
+from industrial_maintenance_ai.tools.ticket_lookup_proposal import NoToolDecision
+from industrial_maintenance_ai.tools.ticket_lookup_workflow import TicketLookupWorkflow
 
 
 _PATH = Path(__file__).resolve().parents[3] / "data/synthetic/ticket-lookup-v1.json"
@@ -20,7 +20,7 @@ _DATA = json.loads(_PATH.read_text(encoding="utf-8"))
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", _DATA["cases"], ids=lambda case: case["id"])
 async def test_scripted_ticket_lookup(case: dict, caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="identityhub_ai.ticket_lookup_workflow")
+    caplog.set_level(logging.INFO, logger="industrial_maintenance_ai.ticket_lookup_workflow")
     scope = _DATA["caller"]
     caller = SyntheticCallerContext(scope["tenant_id"], frozenset(scope["permitted_ticket_ids"]))
     tickets = {(row["tenant"], row["id"]): row["status"] for row in _DATA["tickets"]}

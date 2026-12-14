@@ -11,9 +11,9 @@ import pytest
 pytest.importorskip("mcp", reason="Java-backed MCP tests require the optional MCP lock")
 pytest.importorskip("httpx", reason="Java-backed MCP tests require the optional HTTPX lock")
 
-from identityhub_ai.errors import TicketLookupExecutionError
-from identityhub_ai.mcp_adapter import client as adapter
-from identityhub_ai.tools.ticket_lookup import TicketLookupArguments, TicketLookupResult
+from industrial_maintenance_ai.errors import TicketLookupExecutionError
+from industrial_maintenance_ai.mcp_adapter import client as adapter
+from industrial_maintenance_ai.tools.ticket_lookup import TicketLookupArguments, TicketLookupResult
 
 pytestmark = pytest.mark.asyncio
 
@@ -76,7 +76,7 @@ async def test_invalid_java_port_never_starts_stdio(port: int, monkeypatch: pyte
 
 async def test_stdio_entry_point_rejects_an_invalid_port_without_serving() -> None:
     child = await asyncio.create_subprocess_exec(
-        sys.executable, "-E", "-s", "-B", "-m", "identityhub_ai.mcp_adapter.server", "--java-port", "0",
+        sys.executable, "-E", "-s", "-B", "-m", "industrial_maintenance_ai.mcp_adapter.server", "--java-port", "0",
         cwd=Path(adapter.__file__).resolve().parents[2],
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

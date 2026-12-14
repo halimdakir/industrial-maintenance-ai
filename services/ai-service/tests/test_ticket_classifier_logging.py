@@ -4,18 +4,18 @@ from uuid import UUID
 
 import pytest
 
-from identityhub_ai.classification.ticket_classifier import TicketClassifier
-from identityhub_ai.errors import (
+from industrial_maintenance_ai.classification.ticket_classifier import TicketClassifier
+from industrial_maintenance_ai.errors import (
     InvalidInputError,
     InvalidModelResponseError,
     ProviderError,
     ProviderTimeoutError,
 )
-from identityhub_ai.model_request import ModelRequest
-from identityhub_ai.providers.fake_provider import FakeProvider
+from industrial_maintenance_ai.model_request import ModelRequest
+from industrial_maintenance_ai.providers.fake_provider import FakeProvider
 
 
-_LOGGER = "identityhub_ai.ticket_classifier"
+_LOGGER = "industrial_maintenance_ai.ticket_classifier"
 _POLICY = "synthetic-policy-marker"
 _TICKET = "synthetic-ticket-marker"
 _REPLY = "synthetic-response-marker"

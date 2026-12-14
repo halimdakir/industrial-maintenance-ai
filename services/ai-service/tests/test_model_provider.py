@@ -2,9 +2,9 @@ from inspect import iscoroutinefunction
 
 import pytest
 
-from identityhub_ai.errors import ProviderError
-from identityhub_ai.model_provider import ModelProvider
-from identityhub_ai.model_request import ModelRequest
+from industrial_maintenance_ai.errors import ProviderError
+from industrial_maintenance_ai.model_provider import ModelProvider
+from industrial_maintenance_ai.model_request import ModelRequest
 
 
 @pytest.fixture

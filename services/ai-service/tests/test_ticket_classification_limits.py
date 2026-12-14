@@ -1,8 +1,8 @@
 import pytest
 from pydantic import ValidationError
 
-from identityhub_ai.classification.ticket_classification import TicketClassification
-from identityhub_ai.classification_limits import ClassificationLimits
+from industrial_maintenance_ai.classification.ticket_classification import TicketClassification
+from industrial_maintenance_ai.classification_limits import ClassificationLimits
 
 
 DATA = {"category": "NETWORK", "priority": "LOW", "summary": "Synthetic Wi-Fi issue."}

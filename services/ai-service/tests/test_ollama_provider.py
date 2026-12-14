@@ -2,16 +2,16 @@ import json
 
 import pytest
 
-from identityhub_ai.classification.ticket_classification import TicketClassification
-from identityhub_ai.classification.ticket_classifier import TicketClassifier
-from identityhub_ai.providers.ollama_config import OllamaConfig
-from identityhub_ai.tools.ticket_lookup import TicketLookupAnswer, TicketLookupArguments, TicketLookupResult
-from identityhub_ai.tools.ticket_lookup_proposal import ticket_lookup_decision_schema
-from identityhub_ai.tools.ticket_lookup_workflow import TicketLookupWorkflow
+from industrial_maintenance_ai.classification.ticket_classification import TicketClassification
+from industrial_maintenance_ai.classification.ticket_classifier import TicketClassifier
+from industrial_maintenance_ai.providers.ollama_config import OllamaConfig
+from industrial_maintenance_ai.tools.ticket_lookup import TicketLookupAnswer, TicketLookupArguments, TicketLookupResult
+from industrial_maintenance_ai.tools.ticket_lookup_proposal import ticket_lookup_decision_schema
+from industrial_maintenance_ai.tools.ticket_lookup_workflow import TicketLookupWorkflow
 
 httpx = pytest.importorskip("httpx", reason="Ollama transport tests require the optional HTTPX lock")
 
-from identityhub_ai.providers.ollama_provider import OllamaProvider
+from industrial_maintenance_ai.providers.ollama_provider import OllamaProvider
 
 
 @pytest.mark.asyncio

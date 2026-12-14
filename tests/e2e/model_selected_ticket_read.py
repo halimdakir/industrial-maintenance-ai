@@ -34,19 +34,19 @@ sys.path.insert(0, str(_SERVICE_SRC))
 try:
     import anyio
     import httpx  # noqa: F401  # The MCP server child needs HTTPX for the Java backend.
-    from identityhub_ai.errors import (
+    from industrial_maintenance_ai.errors import (
         InvalidModelResponseError,
         TicketLookupExecutionError,
         TicketLookupTimeoutError,
     )
-    from identityhub_ai.mcp_adapter import client as mcp_client
-    from identityhub_ai.providers.fake_provider import FakeProvider
-    from identityhub_ai.tools.ticket_lookup import (
+    from industrial_maintenance_ai.mcp_adapter import client as mcp_client
+    from industrial_maintenance_ai.providers.fake_provider import FakeProvider
+    from industrial_maintenance_ai.tools.ticket_lookup import (
         TicketLookupAnswer,
         TicketLookupArguments,
         TicketLookupResult,
     )
-    from identityhub_ai.tools.ticket_lookup_workflow import TicketLookupWorkflow
+    from industrial_maintenance_ai.tools.ticket_lookup_workflow import TicketLookupWorkflow
 except ModuleNotFoundError as error:
     raise SystemExit(
         "Install the optional MCP and HTTPX dependencies in the service environment."
@@ -56,8 +56,8 @@ _STARTUP_TIMEOUT_SECONDS = 60.0
 _SHUTDOWN_TIMEOUT_SECONDS = 10.0
 _EXIT_TIMEOUT_SECONDS = 5.0
 _PORT_CLOSE_TIMEOUT_SECONDS = 15.0
-_SERVER_MODULE = "identityhub_ai.mcp_adapter.server"
-_WORKFLOW_LOGGER = "identityhub_ai.ticket_lookup_workflow"
+_SERVER_MODULE = "industrial_maintenance_ai.mcp_adapter.server"
+_WORKFLOW_LOGGER = "industrial_maintenance_ai.ticket_lookup_workflow"
 # T-1043 is forbidden for the AtlasCo caller, T-2042 belongs to another tenant
 # and T-9999 is missing. Both backends return unavailable for all three cases.
 _ACCESS_CASES = (
@@ -441,7 +441,7 @@ async def _check(java: Path, jar: Path) -> None:
 
     recorder.install()
     try:
-        with tempfile.TemporaryDirectory(prefix="identityhub-java-") as temp:
+        with tempfile.TemporaryDirectory(prefix="industrial-maintenance-java-") as temp:
             child, port = await _start_java(java, jar, Path(temp))
             drain = asyncio.create_task(_drain_output(child.stdout))
             try:

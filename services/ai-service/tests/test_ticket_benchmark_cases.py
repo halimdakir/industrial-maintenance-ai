@@ -1,8 +1,8 @@
 import json
 from pathlib import Path
 
-from identityhub_ai.classification.ticket_classification import TicketClassification
-from identityhub_ai.model_request import ModelRequest
+from industrial_maintenance_ai.classification.ticket_classification import TicketClassification
+from industrial_maintenance_ai.model_request import ModelRequest
 
 
 def test_synthetic_benchmark_inputs_and_label_coverage() -> None:

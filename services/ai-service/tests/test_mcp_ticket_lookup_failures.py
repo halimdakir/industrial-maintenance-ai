@@ -16,10 +16,10 @@ from mcp import StdioServerParameters, stdio_client, types
 from mcp.client.stdio import TransportStreams
 from pydantic import ValidationError
 
-from identityhub_ai.errors import TicketLookupExecutionError, TicketLookupTimeoutError
-from identityhub_ai.mcp_adapter import client as adapter
-from identityhub_ai.mcp_adapter.contracts import TicketLookupLimits
-from identityhub_ai.tools.ticket_lookup import TicketLookupArguments
+from industrial_maintenance_ai.errors import TicketLookupExecutionError, TicketLookupTimeoutError
+from industrial_maintenance_ai.mcp_adapter import client as adapter
+from industrial_maintenance_ai.mcp_adapter.contracts import TicketLookupLimits
+from industrial_maintenance_ai.tools.ticket_lookup import TicketLookupArguments
 
 
 _ARGUMENTS = TicketLookupArguments(ticket_id="T-1042")
@@ -35,7 +35,7 @@ def start_peer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> StartPeer:
 
     def select(scenario: str) -> tuple[Path, list[Process]]:
         async def launch(command: list[str], **kwargs: Any) -> Process:
-            assert command[-2:] == ["-m", "identityhub_ai.mcp_adapter.server"]
+            assert command[-2:] == ["-m", "industrial_maintenance_ai.mcp_adapter.server"]
             child = await open_process([*command[:-2], str(_PEER), scenario, str(trace)], **kwargs)
             children.append(child)
             return child

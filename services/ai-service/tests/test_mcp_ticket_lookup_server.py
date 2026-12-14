@@ -7,9 +7,9 @@ pytest.importorskip("mcp", reason="MCP adapter tests require the optional MCP lo
 
 from mcp import Client, MCPError, types
 
-from identityhub_ai.mcp_adapter.server import create_ticket_lookup_server
-from identityhub_ai.tools.synthetic_ticket_lookup import SyntheticCallerContext, SyntheticTicketLookup
-from identityhub_ai.tools.ticket_lookup import TicketLookupArguments, TicketStatus
+from industrial_maintenance_ai.mcp_adapter.server import create_ticket_lookup_server
+from industrial_maintenance_ai.tools.synthetic_ticket_lookup import SyntheticCallerContext, SyntheticTicketLookup
+from industrial_maintenance_ai.tools.ticket_lookup import TicketLookupArguments, TicketStatus
 
 pytestmark = pytest.mark.asyncio
 

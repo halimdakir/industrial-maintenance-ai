@@ -6,16 +6,16 @@ import pytest
 pytest.importorskip("mcp", reason="Model-selected MCP tests require the optional MCP lock")
 pytest.importorskip("httpx", reason="Model-selected MCP tests require the optional HTTPX lock")
 
-from identityhub_ai.mcp_adapter import client as adapter
-from identityhub_ai.providers.fake_provider import FakeProvider
-from identityhub_ai.tools.ticket_lookup import TicketLookupAnswer, TicketLookupArguments
-from identityhub_ai.tools.ticket_lookup_workflow import TicketLookupWorkflow
+from industrial_maintenance_ai.mcp_adapter import client as adapter
+from industrial_maintenance_ai.providers.fake_provider import FakeProvider
+from industrial_maintenance_ai.tools.ticket_lookup import TicketLookupAnswer, TicketLookupArguments
+from industrial_maintenance_ai.tools.ticket_lookup_workflow import TicketLookupWorkflow
 
 pytestmark = pytest.mark.asyncio
 
 _LOOKUP = '{"decision":"lookup_ticket","arguments":{"ticket_id":"T-1042"}}'
 _QUESTION = "What is the status of ticket T-1042?"
-_LOGGER = "identityhub_ai.ticket_lookup_workflow"
+_LOGGER = "industrial_maintenance_ai.ticket_lookup_workflow"
 
 
 @pytest.mark.parametrize(("http_status", "body", "expected"), [
