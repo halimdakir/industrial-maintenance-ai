@@ -1,6 +1,6 @@
 # Industrial Maintenance AI | Architecture
 
-**Updated:** 2026-12-13
+**Updated:** 2026-12-14
 
 The [approved pilot](requirements/business-vision-and-scope.md) covers breakdowns for independent industrial customers. The current software demonstrates classification and read-only lookup on synthetic English IT tickets.
 
@@ -45,7 +45,7 @@ These are logical boundaries within the pilot. Communication and supplier integr
 
 ### Migration and rollback
 
-Keep the existing package names, English contracts, tests and [evaluation evidence](../tests/evaluation/ticket-lookup-replay.md). Verify the French contract with separate cases. If testing reveals unauthorized access, withdraw the new route and retain the existing manual process with identity and access checks. Disable a failing integration independently, preserve recorded observations and never present stale stock as current. Reconcile any records entered during an interruption before resuming writes.
+The [product identity migration](decisions/0012-product-identity.md) preserves the English contracts, tests and [evaluation evidence](../tests/evaluation/ticket-lookup-replay.md). Verify the French contract with separate cases. If testing reveals unauthorized access, withdraw the new route and retain the existing manual process with identity and access checks. Disable a failing integration independently, preserve recorded observations and never present stale stock as current. Reconcile any records entered during an interruption before resuming writes.
 
 ## Proposed logical design
 
@@ -155,7 +155,7 @@ The following topics remain open. The local classification deadline is documente
 
 ## Implementation milestones and repository structure
 
-The Python service groups classification, concrete model providers and read-only ticket tools under `services/ai-service/src/identityhub_ai/`. Shared contracts and the CLI entry point live at the package root. Other application and infrastructure directories are introduced with their first implementation artifacts.
+The Python service groups classification, concrete model providers and read-only ticket tools under `services/ai-service/src/industrial_maintenance_ai/`. Shared contracts and the CLI entry point live at the package root. Other application and infrastructure directories are introduced with their first implementation artifacts.
 
 | Timing | Paths and purpose |
 |---|---|

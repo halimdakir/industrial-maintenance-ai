@@ -5,10 +5,10 @@ httpx = pytest.importorskip("httpx", reason="Java-backed MCP tests require the o
 
 from mcp import Client, MCPError, types
 
-from identityhub_ai.mcp_adapter.contracts import TicketLookupResponse
-from identityhub_ai.mcp_adapter.server import create_java_ticket_lookup_server
-from identityhub_ai.tools.java_ticket_lookup import JavaTicketLookup, JavaTicketLookupConfig
-from identityhub_ai.tools.ticket_lookup import TicketLookupArguments
+from industrial_maintenance_ai.mcp_adapter.contracts import TicketLookupResponse
+from industrial_maintenance_ai.mcp_adapter.server import create_java_ticket_lookup_server
+from industrial_maintenance_ai.tools.java_ticket_lookup import JavaTicketLookup, JavaTicketLookupConfig
+from industrial_maintenance_ai.tools.ticket_lookup import TicketLookupArguments
 
 pytestmark = pytest.mark.asyncio
 

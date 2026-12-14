@@ -9,8 +9,8 @@ from mcp.server import ServerRequestContext
 from mcp.server.context import CallNext, HandlerResult
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
-from identityhub_ai.mcp_adapter.server import _lookup_fixture, create_ticket_lookup_server
-from identityhub_ai.mcp_adapter.stdio import MAX_RESPONSE_FRAME_BYTES, serve_stdio
+from industrial_maintenance_ai.mcp_adapter.server import _lookup_fixture, create_ticket_lookup_server
+from industrial_maintenance_ai.mcp_adapter.stdio import MAX_RESPONSE_FRAME_BYTES, serve_stdio
 
 
 async def main(scenario: str, trace: Path) -> None:

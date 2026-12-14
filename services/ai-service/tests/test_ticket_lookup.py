@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from identityhub_ai.tools.ticket_lookup import TicketLookupAnswer, TicketLookupArguments, TicketLookupResult
+from industrial_maintenance_ai.tools.ticket_lookup import TicketLookupAnswer, TicketLookupArguments, TicketLookupResult
 
 
 def test_lookup_accepts_one_ticket_id() -> None:

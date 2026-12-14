@@ -2,7 +2,7 @@
 
 Industrial Maintenance AI is a platform under development for a French provider that services packaging machinery. The [planned pilot](docs/requirements/business-vision-and-scope.md) follows breakdowns from the first report through repeat visits, customer updates and closure.
 
-The first planned maintenance feature is authenticated status lookup in French. The runnable examples below use the existing English IT ticket workflow with synthetic data for AtlasCo and BorealWorks. The original `identityhub_ai` package name remains in use.
+The first planned maintenance feature is authenticated status lookup in French. The examples below exercise a separate English IT ticket workflow with synthetic data for AtlasCo and BorealWorks. It remains available for regression checks.
 
 ## What works today
 
@@ -28,7 +28,7 @@ For simulated classification alone, install just [requirements-dev.lock](service
 
 ```powershell
 Push-Location services/ai-service/src
-'A key broke on the synthetic test keyboard.' | ..\.venv\Scripts\python.exe -E -s -B -m identityhub_ai
+'A key broke on the synthetic test keyboard.' | ..\.venv\Scripts\python.exe -E -s -B -m industrial_maintenance_ai
 Pop-Location
 ```
 
@@ -47,8 +47,8 @@ With the service package on the Python import path, inject a provider and a comp
 ```python
 import asyncio
 
-from identityhub_ai.classification.ticket_classifier import TicketClassifier
-from identityhub_ai.providers.fake_provider import FakeProvider
+from industrial_maintenance_ai.classification.ticket_classifier import TicketClassifier
+from industrial_maintenance_ai.providers.fake_provider import FakeProvider
 
 provider = FakeProvider('{"category":"HARDWARE","priority":"LOW","summary":"Broken key."}')
 classifier = TicketClassifier(provider, company_policy="Use LOW for a single broken key.")

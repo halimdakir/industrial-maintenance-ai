@@ -1,13 +1,13 @@
 import pytest
 
-from identityhub_ai.errors import (
+from industrial_maintenance_ai.errors import (
     InvalidModelResponseError,
     ProviderError,
     ProviderTimeoutError,
 )
-from identityhub_ai.model_provider import ModelProvider
-from identityhub_ai.model_request import ModelRequest
-from identityhub_ai.providers.fake_provider import FakeProvider
+from industrial_maintenance_ai.model_provider import ModelProvider
+from industrial_maintenance_ai.model_request import ModelRequest
+from industrial_maintenance_ai.providers.fake_provider import FakeProvider
 
 
 RESPONSE = (

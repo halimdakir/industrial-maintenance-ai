@@ -2,11 +2,11 @@ import json
 
 import pytest
 
-from identityhub_ai.classification.ticket_classification import TicketClassification
-from identityhub_ai.classification.ticket_classifier import TicketClassifier
-from identityhub_ai.classification_limits import ClassificationLimits
-from identityhub_ai.errors import InvalidModelResponseError
-from identityhub_ai.providers.fake_provider import FakeProvider
+from industrial_maintenance_ai.classification.ticket_classification import TicketClassification
+from industrial_maintenance_ai.classification.ticket_classifier import TicketClassifier
+from industrial_maintenance_ai.classification_limits import ClassificationLimits
+from industrial_maintenance_ai.errors import InvalidModelResponseError
+from industrial_maintenance_ai.providers.fake_provider import FakeProvider
 
 
 @pytest.mark.asyncio

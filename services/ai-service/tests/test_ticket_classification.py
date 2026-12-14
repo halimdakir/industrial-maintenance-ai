@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from identityhub_ai.classification.ticket_classification import TicketClassification
+from industrial_maintenance_ai.classification.ticket_classification import TicketClassification
 
 
 DATA = {

@@ -10,7 +10,7 @@
         <relativePath/>
     </parent>
 
-    <groupId>ai.identityhub</groupId>
+    <groupId>io.github.halimdakir.maintenance</groupId>
     <artifactId>enterprise-api</artifactId>
     <version>0.1.0</version>
 
@@ -61,8 +61,8 @@
                             <inputSpec>${project.basedir}/openapi/ticket-lookup.yaml</inputSpec>
                             <generatorName>spring</generatorName>
                             <output>${project.build.directory}/generated-sources/openapi</output>
-                            <apiPackage>ai.identityhub.enterprise.api</apiPackage>
-                            <modelPackage>ai.identityhub.enterprise.api.model</modelPackage>
+                            <apiPackage>io.github.halimdakir.maintenance.api</apiPackage>
+                            <modelPackage>io.github.halimdakir.maintenance.api.model</modelPackage>
                             <generateSupportingFiles>false</generateSupportingFiles>
                             <generateApiTests>false</generateApiTests>
                             <generateModelTests>false</generateModelTests>

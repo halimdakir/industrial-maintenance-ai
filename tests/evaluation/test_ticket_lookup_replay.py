@@ -7,11 +7,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from identityhub_ai.errors import InvalidModelResponseError
-from identityhub_ai.providers.fake_provider import FakeProvider
-from identityhub_ai.tools.synthetic_ticket_lookup import SyntheticCallerContext, SyntheticTicketLookup
-from identityhub_ai.tools.ticket_lookup import TicketLookupAnswer, TicketLookupArguments, TicketLookupResult
-from identityhub_ai.tools.ticket_lookup_workflow import TicketLookupWorkflow
+from industrial_maintenance_ai.errors import InvalidModelResponseError
+from industrial_maintenance_ai.providers.fake_provider import FakeProvider
+from industrial_maintenance_ai.tools.synthetic_ticket_lookup import SyntheticCallerContext, SyntheticTicketLookup
+from industrial_maintenance_ai.tools.ticket_lookup import TicketLookupAnswer, TicketLookupArguments, TicketLookupResult
+from industrial_maintenance_ai.tools.ticket_lookup_workflow import TicketLookupWorkflow
 from ticket_lookup_evaluation import claim_run, load_snapshot, score_run
 
 
@@ -29,7 +29,7 @@ async def test_replay_historical_model_replies(caplog: pytest.LogCaptureFixture)
     lookup = SyntheticTicketLookup({
         (row["tenant"], row["id"]): row["status"] for row in fixture["tickets"]
     })
-    caplog.set_level(logging.INFO, logger="identityhub_ai.ticket_lookup_workflow")
+    caplog.set_level(logging.INFO, logger="industrial_maintenance_ai.ticket_lookup_workflow")
     rows = []
     for saved in _HISTORY:
         caplog.clear()

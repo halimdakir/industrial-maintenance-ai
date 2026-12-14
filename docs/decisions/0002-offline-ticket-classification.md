@@ -24,7 +24,7 @@ Introduce an IT support ticket classification component under `services/ai-servi
 
 ## Decision
 
-Use a `src/identityhub_ai/` package with module-local tests. The approved contracts are:
+Use a `src/industrial_maintenance_ai/` package with module-local tests. The approved contracts are:
 
 | Component | Responsibility |
 |---|---|

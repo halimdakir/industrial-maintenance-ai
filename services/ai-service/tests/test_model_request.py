@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from identityhub_ai.model_request import ModelRequest
+from industrial_maintenance_ai.model_request import ModelRequest
 
 
 REQUEST_FIELDS = ("instructions", "company_policy", "user_input")

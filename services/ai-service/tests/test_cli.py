@@ -6,16 +6,16 @@ from pathlib import Path
 
 import pytest
 
-from identityhub_ai import __main__ as cli
-from identityhub_ai.classification_limits import ClassificationLimits
-from identityhub_ai.errors import ProviderError
-from identityhub_ai.providers.fake_provider import FakeProvider
+from industrial_maintenance_ai import __main__ as cli
+from industrial_maintenance_ai.classification_limits import ClassificationLimits
+from industrial_maintenance_ai.errors import ProviderError
+from industrial_maintenance_ai.providers.fake_provider import FakeProvider
 
 
 def _run_cli(*args: str, ticket: str = "") -> subprocess.CompletedProcess[str]:
     src = Path(__file__).resolve().parents[1] / "src"
     return subprocess.run(
-        [sys.executable, "-E", "-s", "-B", "-m", "identityhub_ai", *args],
+        [sys.executable, "-E", "-s", "-B", "-m", "industrial_maintenance_ai", *args],
         cwd=src,
         input=ticket,
         text=True,
@@ -58,6 +58,7 @@ def test_invalid_arguments_are_not_echoed(args: tuple[str, ...]) -> None:
 
     assert completed.returncode == 2
     assert completed.stdout == ""
+    assert completed.stderr.startswith("usage: industrial_maintenance_ai ")
     assert completed.stderr.endswith("Invalid command arguments. Run with --help.\n")
     assert "private-argument-marker" not in completed.stderr
 
@@ -65,9 +66,9 @@ def test_invalid_arguments_are_not_echoed(args: tuple[str, ...]) -> None:
 def test_missing_httpx_reports_unavailable_ollama(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.delitem(sys.modules, "identityhub_ai.providers.ollama_provider", raising=False)
+    monkeypatch.delitem(sys.modules, "industrial_maintenance_ai.providers.ollama_provider", raising=False)
     monkeypatch.setitem(sys.modules, "httpx", None)
-    monkeypatch.setattr(sys, "argv", ["identityhub_ai", "--provider", "ollama"])
+    monkeypatch.setattr(sys, "argv", ["industrial_maintenance_ai", "--provider", "ollama"])
     assert cli.main() == 2
     output = capsys.readouterr()
     assert output.out == ""
@@ -78,11 +79,11 @@ def test_missing_httpx_reports_unavailable_ollama(
 def test_explicit_ollama_selection_with_offline_provider(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fails: bool,
 ) -> None:
-    module = pytest.importorskip("identityhub_ai.providers.ollama_provider")
+    module = pytest.importorskip("industrial_maintenance_ai.providers.ollama_provider")
     reply = '{"category":"SOFTWARE","priority":"LOW","summary":"Editor freezes."}'
     provider = FakeProvider(error_type=ProviderError) if fails else FakeProvider(reply)
     monkeypatch.setattr(module, "OllamaProvider", lambda config: provider)
-    monkeypatch.setattr(sys, "argv", ["identityhub_ai", "--provider", "ollama"])
+    monkeypatch.setattr(sys, "argv", ["industrial_maintenance_ai", "--provider", "ollama"])
     monkeypatch.setattr(sys, "stdin", StringIO("The synthetic editor freezes."))
     code = cli.main()
     output = capsys.readouterr()
@@ -102,7 +103,7 @@ def test_provider_failure_has_fixed_diagnostic(
 ) -> None:
     provider = FakeProvider(error_type=ProviderError)
     monkeypatch.setattr(cli, "FakeProvider", lambda response: provider)
-    monkeypatch.setattr(sys, "argv", ["identityhub_ai"])
+    monkeypatch.setattr(sys, "argv", ["industrial_maintenance_ai"])
     monkeypatch.setattr(sys, "stdin", StringIO("Synthetic ticket"))
 
     assert cli.main() == 1

@@ -6,12 +6,12 @@ from unittest.mock import Mock
 import pytest
 from pydantic import ValidationError
 
-from identityhub_ai.errors import InvalidLookupInputError, TicketLookupExecutionError, TicketLookupTimeoutError
-from identityhub_ai.tools.ticket_lookup import TicketLookupArguments, TicketLookupResult
+from industrial_maintenance_ai.errors import InvalidLookupInputError, TicketLookupExecutionError, TicketLookupTimeoutError
+from industrial_maintenance_ai.tools.ticket_lookup import TicketLookupArguments, TicketLookupResult
 
 httpx = pytest.importorskip("httpx", reason="Java ticket lookup tests require the optional HTTPX lock")
 
-from identityhub_ai.tools.java_ticket_lookup import JavaTicketLookup, JavaTicketLookupConfig
+from industrial_maintenance_ai.tools.java_ticket_lookup import JavaTicketLookup, JavaTicketLookupConfig
 
 
 _ARGUMENTS = TicketLookupArguments(ticket_id="T-1042")

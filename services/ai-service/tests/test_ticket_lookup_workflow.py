@@ -5,7 +5,7 @@ from uuid import UUID
 
 import pytest
 
-from identityhub_ai.errors import (
+from industrial_maintenance_ai.errors import (
     InvalidLookupInputError,
     InvalidModelResponseError,
     ProviderError,
@@ -13,19 +13,19 @@ from identityhub_ai.errors import (
     TicketLookupExecutionError,
     TicketLookupTimeoutError,
 )
-from identityhub_ai.model_provider import ModelProvider
-from identityhub_ai.model_request import ModelRequest
-from identityhub_ai.providers.fake_provider import FakeProvider
-from identityhub_ai.tools.synthetic_ticket_lookup import SyntheticCallerContext, SyntheticTicketLookup
-from identityhub_ai.tools.ticket_lookup import TicketLookupAnswer, TicketLookupArguments
-from identityhub_ai.tools.ticket_lookup_proposal import NoToolDecision
-from identityhub_ai.tools.ticket_lookup_workflow import TicketLookupReader, TicketLookupWorkflow
+from industrial_maintenance_ai.model_provider import ModelProvider
+from industrial_maintenance_ai.model_request import ModelRequest
+from industrial_maintenance_ai.providers.fake_provider import FakeProvider
+from industrial_maintenance_ai.tools.synthetic_ticket_lookup import SyntheticCallerContext, SyntheticTicketLookup
+from industrial_maintenance_ai.tools.ticket_lookup import TicketLookupAnswer, TicketLookupArguments
+from industrial_maintenance_ai.tools.ticket_lookup_proposal import NoToolDecision
+from industrial_maintenance_ai.tools.ticket_lookup_workflow import TicketLookupReader, TicketLookupWorkflow
 
 
 _LOOKUP = '{"decision":"lookup_ticket","arguments":{"ticket_id":"T-1042"}}'
 _CALLER = SyntheticCallerContext("AtlasCo", frozenset({"T-1042", "T-2042"}))
 _QUESTION = "What is the status of ticket T-1042?"
-_LOGGER = "identityhub_ai.ticket_lookup_workflow"
+_LOGGER = "industrial_maintenance_ai.ticket_lookup_workflow"
 _PRIVATE_DETAIL = "synthetic-private-diagnostic"
 
 

@@ -9,11 +9,11 @@ import anyio
 from anyio.abc import Process
 from mcp import types
 
-from identityhub_ai.errors import InvalidLookupInputError
-from identityhub_ai.mcp_adapter import client as adapter
-from identityhub_ai.mcp_adapter.contracts import TicketLookupResponse
-from identityhub_ai.mcp_adapter.server import _lookup_fixture
-from identityhub_ai.tools.ticket_lookup import TicketLookupArguments, TicketLookupResult, TicketStatus
+from industrial_maintenance_ai.errors import InvalidLookupInputError
+from industrial_maintenance_ai.mcp_adapter import client as adapter
+from industrial_maintenance_ai.mcp_adapter.contracts import TicketLookupResponse
+from industrial_maintenance_ai.mcp_adapter.server import _lookup_fixture
+from industrial_maintenance_ai.tools.ticket_lookup import TicketLookupArguments, TicketLookupResult, TicketStatus
 
 pytestmark = pytest.mark.asyncio
 
@@ -32,6 +32,8 @@ async def test_discovers_lookup_and_closes_stdio_child(monkeypatch: pytest.Monke
         child, = children
         assert child.returncode is None
         assert client.session.discover_result is not None
+        assert client.session.server_info is not None
+        assert client.session.server_info.name == "industrial-maintenance-ticket-lookup"
         assert client.protocol_version == "2026-07-28"
         assert client.server_capabilities.tools is not None
 
