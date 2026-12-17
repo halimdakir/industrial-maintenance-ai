@@ -57,13 +57,15 @@ For an authorized reader, select the latest eligible revision addressed to them.
 |---|---|
 | New publication | Check current access for each intended recipient. Record the exact designation or requester link in force. A later designation requires a newly addressed revision. |
 | Correction | Authorized support publishes a linked revision with a freshly checked recipient list. Mark the incorrect revision superseded for everyone, including omitted recipients. Never send or display it again. |
-| Withdrawal | Authorized support records the reason and time. Suppress the withdrawn content and pending deliveries immediately on commit. Preserve evidence and flag already delivered copies for follow-up. |
+| Withdrawal | Only the assigned support lead with withdrawal authority may withdraw a revision. Record the actor, reason, affected recipients and time. Suppress further display and pending delivery on commit. Preserve original evidence. |
 | Loss of permission | Block current reads and retries. End eligibility tied to revoked relationships or lost prerequisite grants. Adding a restriction alone blocks disclosure pending an explicit grant without cancelling an otherwise current recipient link. Preserve original recipients and attempts. |
-| Restored access | Review the new authority. Do not revive ended recipient eligibility. Require an explicit new publication for the restored reader. |
+| Restored access | Restoring a revoked grant permits a fresh case check only. Return the authorized no-publication message until support explicitly addresses a new revision to the restored reader after checking current access. Never reopen an old recipient link or resume its retries. |
 
 A correction or withdrawal must not cause an older status to reappear as current. If the reader's last eligible status was invalidated, show the authorized no-publication message until a replacement is addressed to them. A separate update for another recipient alone does not supersede theirs. A completed delivery cannot be recalled. Escalate corrective communication to the support lead.
 
-Whether a temporary suspension without revocation should allow previously eligible updates after review, who can withdraw a publication and when to notify prior recipients remain business decisions. Pending those decisions, withhold disputed content.
+The support lead identifies delivered or potentially delivered copies, assigns corrective follow-up and records the outcome for each recipient. Recheck identity, access and eligibility before sending a replacement through a verified channel. Escalate unresolved contact or suspected disclosure without revealing content to a former recipient.
+
+Backup withdrawal authority, notification deadlines and the effect of a temporary suspension without revocation still need agreement. Withhold disputed content pending review.
 
 ## Pilot examples
 

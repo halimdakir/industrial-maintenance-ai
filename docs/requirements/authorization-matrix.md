@@ -35,7 +35,7 @@ The [responsibilities](business-vision-and-scope.md#4-responsibilities) define w
 | Responsibility | Action | Required scope or limit |
 |---|---|---|
 | Support agent | Record and qualify reports, verify contacts and publish updates | Work within the assigned customer or site. Verify identity and check recipient access separately before disclosure. |
-| Support lead | Confirm duplicate links and follow up failed notifications | Check both records belong to the same customer before linking. Preserve the original reports and delivery attempts. |
+| Support lead | Confirm duplicate links, follow up failed notifications and oversee withdrawals and corrections | Check both records belong to the same customer before linking. Preserve the original reports and delivery attempts. |
 | Equipment data steward | Reconcile installed machine records | Limit edits to managed equipment. Refer configuration changes to the maintenance engineer. |
 | Contract administrator | Validate coverage | Record the applicable signed revision, amendments and exclusions. Escalate conflicting terms before a new commitment. |
 | Commercial lead | Authorize terms for uncovered work | Limit the decision to the specified work. The service manager still authorizes operational scope. |
@@ -83,7 +83,7 @@ flowchart TD
 | Installed machine access | Site supervisor | Customer maintenance manager for that site | Machine transfer or loss of site access |
 | Verified requester link | Assigned support agent records identity evidence | Support lead verifies the link | Invalidated link or membership end |
 | Designated contact | Customer maintenance manager nominates | Authorized customer delegate checks nomination and identity | Replacement or membership end |
-| Restricted case grant | Requester or sponsor identifies need | Authorized customer maintenance manager independent of the beneficiary | Case-specific expiry, loss of prerequisite or classification change |
+| Restricted case grant | Requester or sponsor identifies need | Authorized customer maintenance manager independent of both applicant and beneficiary | Case-specific expiry, loss of prerequisite or classification change |
 | Provider customer or site assignment | Support lead or operational lead | Service manager | End of cover, reassignment or expiry |
 | Job assignment | Dispatcher checks work authorization and clearances | Authorized dispatcher within service manager's approved scope | Replacement, completion or expiry. Subcontractors require an end time. |
 
@@ -93,7 +93,11 @@ flowchart TD
 4. **Review and end.** Review on role, site, employment, classification or assignment changes and at a recorded review date. Suspend overdue access. Enforce expiry on each read even if cleanup has not run. Record who changed what, when and why. End dependent rights together. Preserve unrelated grants and earlier authorship.
 5. **Restore.** Issue new decisions for ended grants. Require explicit review to lift a temporary hold. Rejoining never reactivates an old membership. Re-evaluate [publication visibility](../architecture/identity-and-tenancy.md#publication-visibility) before any disclosure or retry.
 
-The initial authorized customer representative, review intervals, substitute approvers and emergency removal process still require agreement. A missing approver never authorizes self-service access.
+### Proposed pilot safeguards
+
+- **First administrator.** A customer representative named in the signed service agreement nominates the administrator. An assigned provider service manager verifies the representative's mandate through a previously established channel independent of the nomination. Verify the nominee's identity separately. Require the customer maintenance manager's documented approval under the agreement before activation. Record the evidence reference, customer, delegation limits and decision. Keep the nominee, nominator and verifier distinct. The nominee cannot approve the delegation. Neither an email domain nor platform administration is sufficient.
+- **Restricted cases.** A separate authorized customer maintenance manager must approve the exact beneficiary, case, operation and validity period. Check that the approver is neither the person applying nor the beneficiary, including across linked accounts. Classification alone grants nothing. If no independent approver is available, keep the request pending and withhold access.
+- **Emergency revocation.** A customer administrator or provider service manager with explicit emergency authority may immediately remove access within their delegated scope. This authority cannot create, expand or restore access. Commit the removal, dependent invalidations and mandatory audit record together. Record actor, affected principal, customer, scope, reason, time and outcome. Log denied attempts separately. If the transaction fails, report failure and escalate for containment. Notify the affected authority owner and require independent follow-up review. Restoration follows the ordinary approval process.
 
 ## Access checks for the pilot
 
@@ -112,6 +116,8 @@ Use the same [two-visit request](breakdown-workflow.md#work-order-and-repeat-vis
 
 | Question | Proposed decision owners |
 |---|---|
+| Which onboarding evidence and fallback verification channels are acceptable? | Customer representative and provider service manager |
+| Who receives emergency authority, reviews each use and sets the review deadline and audit retention? | Customer maintenance manager and service manager |
 | Who confirms the proposed grant owners, temporary delegates and review deadlines? | Customer maintenance manager and service manager |
 | Which cases are restricted, and what additional checks apply to provider staff? | Customer maintenance manager and service manager |
 | Which customer, site or team assignments cover shared support queues and temporary cover? | Support lead and service manager |

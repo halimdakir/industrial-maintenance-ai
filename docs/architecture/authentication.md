@@ -17,9 +17,9 @@ sequenceDiagram
     B->>K: Authorize with openid, state, nonce and challenge
     K->>B: Request sign-in when required
     B->>K: Complete authentication
-    K-->>B: Redirect with code and state
+    K-->>B: Redirect with code, state and iss when supported
     B->>C: Deliver callback
-    C->>C: Check state and expected issuer
+    C->>C: Check state and enforce iss policy
     C->>K: Exchange code with verifier, client ID and redirect URI
     K->>K: Check client, callback, code and verifier
     K-->>C: ID token and API access token
@@ -30,11 +30,20 @@ sequenceDiagram
 ```
 
 1. Bind fresh random state, nonce and verifier to one sign-in attempt. Send the challenge derived from the verifier using S256. Keep the verifier local until exchange. Request only the required scopes.
-2. Reject a mismatched callback, state or issuer. Consume the attempt once. Exchange only at the configured token endpoint. Reject expired or reused codes and wrong verifiers. No protected read follows a failed exchange.
+2. Check the exact callback, state and [authorization response issuer](#authorization-response-issuer) before exchanging a code. Consume the attempt once. Exchange only at the configured token endpoint. Reject expired or reused codes and wrong verifiers. No protected read follows a failed exchange.
 3. Validate the ID token with an OIDC library, including signature, issuer, client audience, expiry and nonce. Use only the access token for the API. Never forward a refresh token to Java or put tokens in URLs, prompts or logs.
 4. Keep test credentials in memory. If refresh is enabled, use rotation and discard replaced credentials. On failed renewal clear local state and require sign-in. On logout clear local state and end the Keycloak session. A previously issued access token needs a separate invalidation policy.
 
 A browser client simplifies the initial trace but exposes its tokens to injected scripts. A backend for frontend could hold tokens server-side at the cost of session management and CSRF controls. Review that choice before delivering a browser application.
+
+### Authorization response issuer
+
+Bind the expected issuer, its support for [RFC 9207](https://www.rfc-editor.org/rfc/rfc9207.html#section-2.4) and the configured token endpoint to each sign-in attempt. Use the `issuer` from trusted metadata or a statically configured issuer when metadata is unavailable by design. Never select an issuer or endpoint from the callback.
+
+- When `authorization_response_iss_parameter_supported` is true or support is configured, require exactly one `iss` on success and error responses. Form-decode it once and compare it as an exact string with the expected issuer. Reject missing, duplicate or mismatched values before exchange. Do not attribute an unverified error to Keycloak.
+- For an explicitly configured issuer without support, the pilot proposes a dedicated callback bound to that issuer, with the same state and PKCE checks. Reject any unexpected `iss` parameter. Never infer lack of support from a missing response parameter or failed discovery.
+
+The client still validates the ID token issuer after exchange. Java separately validates the access token issuer. Verify the selected realm's metadata and actual callbacks before enabling the flow.
 
 ## Identity changes
 
@@ -49,7 +58,13 @@ A browser client simplifies the initial trace but exposes its tokens to injected
 | Employee leaves one customer | End that membership and dependent grants. Leave independently valid memberships in other customers intact. Review any provider assignments separately. |
 | Employee returns | Verify identity again. Create a new membership period. Require new grants, designations and publication eligibility. A reused login restores no historical permissions. |
 
-The pilot needs a trusted way to convey identity changes to Java. Prefer a local disable record checked on each request, with a credential validity cutoff for reactivation. Define event delivery, reconciliation, maximum tolerable delay and proof of account continuity before enabling external federation. Keycloak-only changes cannot be assumed visible to Java immediately. Business revocations committed in Java apply to subsequent reads.
+### Suspension propagation
+
+**Proposed pilot policy.** On an authorized local suspension, commit a Java access block and audit record first. Request Keycloak session termination and track its outcome separately. For a Keycloak-originated suspension, accept authenticated change notifications tied to the trusted issuer and subject. Apply changes idempotently. Reject stale updates and reconcile uncertain ordering against the authoritative account state.
+
+Reconcile periodically, after interruptions and on detected gaps. Alert on missed events or conflicting state. A known block stays in force until independent review, even if a later sync reports an enabled account. Require fresh credentials after reactivation. If the last verified state exceeds the permitted age and cannot be refreshed, return 503 for affected protected operations. A confirmed suspension with otherwise valid credentials yields 403.
+
+A provider-only change can remain unseen until propagation. Agree the maximum delay, freshness limit, reconciliation interval, recovery evidence and escalation owner before rollout. Committed Java revocations apply to subsequent reads.
 
 ## French status API
 

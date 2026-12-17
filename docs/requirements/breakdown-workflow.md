@@ -93,6 +93,6 @@ Apply the [proposed correction and withdrawal rules](../architecture/identity-an
 - **Support lead and maintenance engineer** — Should support issue a request reference before identifying the machine? When does a second fault or another affected machine need its own request?
 - **Service manager and contract administrator** — When does additional work need a new work order instead of a revised authorization?
 - **Service manager and customer maintenance manager** — Which recipients must receive the final update, and when is explicit acceptance required?
-- **Support lead and customer representative** — How should support investigate unknown delivery outcomes and handle prior recipients after withdrawal?
+- **Support lead and customer representative** — Who may cover an absent support lead, how quickly must corrective follow-up occur and how should support investigate unknown delivery outcomes?
 
 The [remaining discovery questions](business-vision-and-scope.md#8-delivery-constraints-and-remaining-discovery) cover deadlines, declined work, reopening conditions and ERP freshness.

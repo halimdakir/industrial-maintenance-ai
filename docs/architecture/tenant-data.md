@@ -21,7 +21,7 @@ Use foreign keys for structural links and checks for valid intervals. Reject dup
 
 ## Read and revocation ordering
 
-**Proposed rule.** Evaluate each status lookup in a fresh read-only transaction against the primary. Use one statement at Read Committed for the current identity binding, membership, grants, case, recipient and publication projection. Use the statement snapshot as the decision point. Resolve the operation scope before touching case data. Return only the permitted fields. Never reuse a previous allow result, an old transaction snapshot or a lagging replica. Include the current binding check in the statement so a suspension since the operation check blocks the read.
+**Proposed for ordinary status reads, pending owner approval.** Evaluate each status lookup in a fresh read-only transaction against the primary. Use one statement at Read Committed for the current identity binding, membership, grants, case, recipient and publication projection. Use the statement snapshot as the decision point. Resolve the operation scope before touching case data. Return only the permitted fields. Never reuse a previous allow result, an old transaction snapshot or a lagging replica. Include the current binding check in the statement so a suspension since the operation check blocks the read.
 
 | Order | Expected outcome |
 |---|---|
@@ -34,9 +34,11 @@ The approved minimum covers reads begun after commit. The overlapping-read rule 
 
 ## Changes and side effects
 
+Sensitive writes require stronger coordination. Lock the relevant authority and resource records in a consistent order, recheck current permissions and expected versions after waiting, and commit the change with its audit record. Never rely on an earlier status snapshot to authorize a write.
+
 - **Revoke or reassign.** In one Java transaction lock the affected membership or assignment and dependent scope in a consistent order, recheck the actor, end affected grants and recipient eligibility, and append the audit decision. Avoid closing unrelated memberships. Grant creation must coordinate on the same parent and recheck after waiting.
 - **Restrict a case.** A new classification adds a condition to every read. An otherwise current recipient may qualify again with a new case grant. Actual revocation of the recipient relationship or its required grants ends historical eligibility under the [proposed policy](identity-and-tenancy.md#corrections-and-changes-in-access).
-- **Publish or correct.** Coordinate on the request and affected authority records. Validate the author, recipients and expected revision. Commit the new revision, recipient list, supersession or withdrawal and audit record together. Roll back the entire change on a conflict. An obsolete draft must not overwrite a newer decision.
+- **Publish or correct.** Coordinate on the request and affected authority records. Validate the author, recipients and expected revision. For withdrawal verify the mandate of the assigned support lead and invalidate the affected recipient projections without falling back to an older revision. Commit the new revision, recipient list, supersession or withdrawal and audit record together. Roll back the entire change on a conflict. An obsolete draft must not overwrite a newer decision.
 - **Submit a report.** Recheck the assignment under the same coordination used for reassignment. If replacement commits first, refuse the former technician's submission without a partial write. Preserve earlier reports.
 - **Notify.** Perform network delivery outside database transactions. Recheck access and revision at dispatch and retry. Record each attempt separately. A timeout leaves the delivery outcome unknown. A revocation racing an external send remains a risk.
 
