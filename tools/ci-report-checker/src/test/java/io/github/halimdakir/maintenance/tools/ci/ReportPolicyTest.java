@@ -45,6 +45,21 @@ class ReportPolicyTest {
     }
 
     @Test
+    void rejectsAdditionalSuitesAtAnyDepthEvenWhenPassing() {
+        var extra = "<other>" + suite(1, 0, PASS) + "</other>";
+        var nested = suite(1, 0, PASS + extra);
+        var sibling = "<testsuites>" + suite(1, 0, PASS) + extra + "</testsuites>";
+        assertThrows(IllegalArgumentException.class, () -> check(nested, SUREFIRE, false));
+        assertThrows(IllegalArgumentException.class, () -> check(sibling, PYTEST, false));
+    }
+
+    @Test
+    void onlyDirectChildrenOfTheCaseAreOutcomes() throws IOException {
+        var xml = suite(1, 0, "<testcase><other><failure/><error/><skipped/></other></testcase>");
+        assertEquals(new ReportPolicy.Counts(1, 0), check(xml, SUREFIRE, false));
+    }
+
+    @Test
     void requiresOneNonemptySuite() {
         var xml = suite(1, 0, PASS);
         for (String invalid : new String[]{"<testsuites/>", suite(0, 0, ""), "<testsuites>" + xml + xml + "</testsuites>"}) {

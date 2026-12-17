@@ -34,7 +34,8 @@ final class ReportPolicy {
 
     static Counts check(Element root, Source source, boolean windows, Path workspace) {
         var suites = named(root, "testsuite") ? List.of(root) : children(root, "testsuite");
-        if (suites.size() != 1) {
+        // Only suite uniqueness is document-wide. A nested suite can hide failures from direct counts.
+        if (suites.size() != 1 || root.getOwnerDocument().getElementsByTagNameNS("*", "testsuite").getLength() != 1) {
             throw new IllegalArgumentException("Expected one test suite");
         }
         Element suite = suites.getFirst();
@@ -124,7 +125,7 @@ final class ReportPolicy {
     }
 
     private static List<Element> children(Element parent, String name) {
-        // Descendant searches would incorrectly count nested suites and outcomes.
+        // Only immediate children contribute to case and outcome counts.
         var matches = new ArrayList<Element>();
         for (Node node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
             if (node instanceof Element child && named(child, name)) {

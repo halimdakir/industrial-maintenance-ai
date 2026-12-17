@@ -53,6 +53,22 @@ class CheckTestReportsTest {
         assertThrows(IOException.class, () -> CheckTestReports.check(root));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {API + "/TEST-one.xml", TOOL + "/TEST-one.xml", "test-results/pytest.xml"})
+    void rejectsFailureHiddenInNestedSuiteForEachProducer(String report) throws IOException {
+        String failed = """
+                <testsuite tests="1" failures="1" errors="0" skipped="0">
+                    <testcase name="hidden"><failure/></testcase>
+                </testsuite>
+                """;
+        String outer = SUITE.replace("</testsuite>", failed + "</testsuite>");
+        String xml = report.endsWith("pytest.xml") ? "<testsuites>" + outer + "</testsuites>" : outer;
+        Files.writeString(root.resolve(report), xml);
+
+        var error = assertThrows(IOException.class, () -> CheckTestReports.check(root));
+        assertTrue(error.getMessage().contains("Expected one test suite"));
+    }
+
     @Test
     void requiresWellFormedPytestReport() throws IOException {
         Path report = root.resolve("test-results/pytest.xml");

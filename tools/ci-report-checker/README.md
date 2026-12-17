@@ -23,7 +23,7 @@ The build produces the tooling reports. Before running the JAR, run the enterpri
 
 ## Report contract
 
-Each file must contain one suite, either as the root or directly under a wrapper. Check direct test cases, reported totals and individual outcomes. A missing input, invalid XML, inconsistent count, error, failure, unexpected skip or suite with no executed test produces a nonzero exit. The checker cannot establish report freshness or detect every test removed before collection.
+Each file must contain exactly one `testsuite`, either as the root or directly under a wrapper. Java deliberately rejects nested suites anywhere in the document, even when the outer suite passes. The previous Python validator could miss failures inside them. Only direct `testcase` children and their direct outcomes contribute to the counts. A missing input, invalid XML, inconsistent count, error, failure, unexpected skip or suite with no executed test produces a nonzero exit. The checker cannot establish report freshness or detect every test removed before collection.
 
 Only pytest on Windows may skip `test_run_root_rejects_linked_directory` once for the established symbolic-link permission reason. The type, message, location and reason in the skip body must match. Compare the source path lexically with the replay test in this checkout. Never read a file named in XML.
 
