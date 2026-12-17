@@ -21,6 +21,12 @@ Each customer organization is a tenant. Java verifies one [operating context](..
 
 Java owns business permissions and transactions in a shared PostgreSQL schema with versioned migrations. A read begun after revocation commits must respect the change even with an unexpired token. Keep the French lookup independent of AI. Future Python and MCP calls require verified, scoped delegation and a fresh Java decision. A model proposal, workload identity or supplier signature cannot grant employee access.
 
+### Concurrent revocation
+
+The project owner approved a [single statement snapshot](../architecture/tenant-data.md#read-and-revocation-ordering) for ordinary customer status reads. Evaluate authorization and the returned publication together. A revocation committed before the snapshot takes effect for that read. A read authorized before the commit may finish from its snapshot. This keeps ordinary reads from having to lock every grant until delivery.
+
+Sensitive writes, approvals and permission changes must coordinate with competing changes in the same transaction. Recheck authority and resource state after acquiring the necessary locks. Commit the decision, effects and audit record together. An earlier read cannot authorize a later action.
+
 ## Rationale and trade-offs
 
 A realm per customer would separate identity administration but complicate sign-in and account linking for people serving several customers. A shared realm places more responsibility on Java to enforce isolation. Reconsider separate realms if customers require independent identity administration or isolation.
@@ -33,4 +39,4 @@ Use the [pilot examples](../architecture/identity-and-tenancy.md#pilot-examples)
 
 The owner also confirmed that telephone and email reports do not require a reporter account. Preserve the recording employee, reporter and verified requester as distinct facts. Leaving and rejoining an organization must not restore historical grants automatically.
 
-The [detailed design](../architecture.md#french-identity-and-access-design) proposes grant owners, account recovery, correction and withdrawal rules, HTTP responses and an ordering rule for overlapping reads. These details still need review. The final browser session design and delegation protocol remain open. The [authorization matrix](../requirements/authorization-matrix.md) remains a draft.
+The [detailed design](../architecture.md#french-identity-and-access-design) proposes grant owners, account recovery, correction and withdrawal rules and HTTP responses. These details still need review. The final browser session design and delegation protocol remain open. The [authorization matrix](../requirements/authorization-matrix.md) remains a draft.

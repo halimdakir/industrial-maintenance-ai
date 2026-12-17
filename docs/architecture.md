@@ -18,7 +18,7 @@ The [product overview](../README.md) includes setup, usage and the target archit
 
 ### French identity and access design
 
-The [identity model](architecture/identity-and-tenancy.md) and [ADR-0004](decisions/0004-identity-and-tenancy.md) define the approved boundaries. The following specifications are proposals for review. The authenticated maintenance workflow has not been implemented.
+The [identity model](architecture/identity-and-tenancy.md) and [ADR-0004](decisions/0004-identity-and-tenancy.md) define the approved boundaries. Ordinary status reads use the approved [statement snapshot](architecture/tenant-data.md#read-and-revocation-ordering). Sensitive writes, approvals and permission changes require stronger transactional coordination. The linked specifications also identify proposals awaiting review. The authenticated maintenance workflow has not been implemented.
 
 | Review question | Specification |
 |---|---|
@@ -184,7 +184,7 @@ The following topics remain open. The local classification deadline is documente
 |---|---|
 | French maintenance contract | Review the [HTTP outcomes](architecture/authentication.md#french-status-api) before defining the OpenAPI payload and error contract. |
 | 0002 — Provider adapter | Choose data handling rules and operational budgets for any hosted provider. Compare a direct adapter with a framework integration. |
-| [Identity and tenancy](decisions/0004-identity-and-tenancy.md) | Review the proposed grant owners and overlap rule. Select scoped delegation and browser session mechanisms. |
+| [Identity and tenancy](decisions/0004-identity-and-tenancy.md) | Confirm grant owners, emergency mandates, identity reconciliation deadlines and corrective notification time limits. Select scoped delegation and browser session mechanisms. |
 | 0005 — RAG data model | PostgreSQL/pgvector/full-text versus separate vector storage; schema/role ownership, migrations, ACL propagation and row-level security |
 | 0006 — Agent orchestration | Persisted bounded state machine versus LangGraph; authoritative approval schema, checkpoints, replay, recovery and retention |
 | 0007 — Graph adoption | Relational joins/hybrid retrieval versus Neo4j/GraphRAG on a labeled relationship question set; keep/reject based on evidence |

@@ -1,6 +1,6 @@
 # Tenant data and transaction boundaries
 
-**Approved direction.** [ADR-0004](../decisions/0004-identity-and-tenancy.md) places business authorization in Java with shared-schema PostgreSQL and versioned migrations. The constraints and concurrency rules below are proposed for the [French status read](authentication.md#french-status-api). They are design targets. No tables or migrations exist for this workflow yet.
+**Approved direction.** [ADR-0004](../decisions/0004-identity-and-tenancy.md) places business authorization in Java with shared-schema PostgreSQL and versioned migrations. The [French status read](authentication.md#french-status-api) follows the approved concurrency rules below. The physical constraints and indexes remain proposals. No tables or migrations exist for this workflow yet.
 
 ## Relationships to enforce
 
@@ -21,7 +21,7 @@ Use foreign keys for structural links and checks for valid intervals. Reject dup
 
 ## Read and revocation ordering
 
-**Proposed for ordinary status reads, pending owner approval.** Evaluate each status lookup in a fresh read-only transaction against the primary. Use one statement at Read Committed for the current identity binding, membership, grants, case, recipient and publication projection. Use the statement snapshot as the decision point. Resolve the operation scope before touching case data. Return only the permitted fields. Never reuse a previous allow result, an old transaction snapshot or a lagging replica. Include the current binding check in the statement so a suspension since the operation check blocks the read.
+**Approved for ordinary customer status reads.** Evaluate each status lookup in a fresh read-only transaction against the primary. Use one statement at Read Committed for the current identity binding, membership, grants, case, recipient and publication projection. Use the statement snapshot as the decision point. Resolve the operation scope before touching case data. Return only the permitted fields. Never reuse a previous allow result, an old transaction snapshot or a lagging replica. Include the current binding check in the statement so a suspension since the operation check blocks the read.
 
 | Order | Expected outcome |
 |---|---|
@@ -30,11 +30,11 @@ Use foreign keys for structural links and checks for valid intervals. Reject dup
 | Revocation rolls back | The original permissions remain subject to all other checks. |
 | The policy query fails or times out | Fail temporarily without data. Do not infer a missing case or an empty publication. |
 
-The approved minimum covers reads begun after commit. The overlapping-read rule needs explicit business review. If operations require a stricter cutoff, compare serialization on shared authorization records with the latency and contention it adds. No database lock can recall bytes already delivered.
+Only ordinary status reads may finish using a pre-revocation snapshot. Each retry requires a fresh decision. Revisit this trade-off if the business requires a stricter cutoff for in-flight reads.
 
 ## Changes and side effects
 
-Sensitive writes require stronger coordination. Lock the relevant authority and resource records in a consistent order, recheck current permissions and expected versions after waiting, and commit the change with its audit record. Never rely on an earlier status snapshot to authorize a write.
+Sensitive writes, approvals and permission changes require stronger coordination. Lock the relevant authority and resource records in a consistent order, recheck current permissions and expected versions after waiting, and commit the change with its audit record. Never rely on an earlier status snapshot to authorize a write.
 
 - **Revoke or reassign.** In one Java transaction lock the affected membership or assignment and dependent scope in a consistent order, recheck the actor, end affected grants and recipient eligibility, and append the audit decision. Avoid closing unrelated memberships. Grant creation must coordinate on the same parent and recheck after waiting.
 - **Restrict a case.** A new classification adds a condition to every read. An otherwise current recipient may qualify again with a new case grant. Actual revocation of the recipient relationship or its required grants ends historical eligibility under the [proposed policy](identity-and-tenancy.md#corrections-and-changes-in-access).

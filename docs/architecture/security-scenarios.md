@@ -10,7 +10,7 @@
 | Customer to Java | Customer switching, reference guessing or pooled permissions | Check one current context and conceal missing and denied cases. Compare timing as well as payloads. |
 | Administrators and provider staff | Self-grants, stale assignments or inherited privileges | Check current mandate, independent approval and assignment end. Linked identities and alternate roles must not evade checks. |
 | Support and communication | Impersonation, incorrect recipient, stale correction or duplicate notification | Verify independently and check each disclosure. Previously delivered content can remain outside platform control. |
-| Java to storage | Cross-tenant links, stale snapshots, partial writes | Constrain links and coordinate changes. Review the allowed window for an in-flight read. |
+| Java to storage | Cross-tenant links, stale snapshots, partial writes | Constrain links and coordinate changes. Verify both commit orders against the approved snapshot rule. |
 | Tools, partner systems and logs | A service acts beyond its caller's authority or reveals confidential data | Keep identities separate, minimize responses and redact telemetry. Future delegated calls require independent verification at Java. |
 
 ## Repeatable setup
@@ -65,7 +65,7 @@ Keep unrelated preconditions fixed. Reset between variants. Capture status, resp
 Use the A1 fixture, two PostgreSQL sessions and explicit synchronization points. Avoid timing sleeps.
 
 1. In session W revoke site access and pause before commit. Commit W, then start reader R with the same JWT. Expect 404.
-2. Reset. Let R take its statement snapshot and pause before returning the projection. Commit W, then release R. R may return the earlier authorized revision under the proposed ordinary-read rule, subject to owner approval. A fresh request must return 404.
+2. Reset. Let R take its statement snapshot and pause before returning the projection. Commit W, then release R. Under the [approved rule](tenant-data.md#read-and-revocation-ordering), R may finish with the earlier authorized revision. A fresh request must return 404.
 3. Reset. Roll back W before R begins. Expect revision 1. Repeat with a failed dependent write and confirm no partial revocation was committed.
 
 Any unauthorized disclosure, unauthorized write or secret in diagnostic output blocks acceptance. Verify the audit trail without printing tokens or protected payloads. Preserve the independent English regression suite. Add these checks to CI as each capability becomes executable.
