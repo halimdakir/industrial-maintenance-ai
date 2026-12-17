@@ -1,0 +1,82 @@
+name: Industrial Maintenance AI CI
+
+"on":
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  regression:
+    name: Java, Python and MCP
+    # The committed wheel hashes cover CPython 3.11 on Windows x64.
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Start without shared Maven or pip caches. Measure cold builds first.
+      - name: Set up Temurin 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25.0.5.1+2'
+          architecture: x64
+
+      - name: Set up CPython 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11.9'
+          architecture: x64
+
+      - name: Build and test the Java API
+        working-directory: services/enterprise-api
+        run: |
+          .\mvnw.cmd --batch-mode --no-transfer-progress --strict-checksums --show-version -DfailIfNoTests=true clean verify
+          exit $LASTEXITCODE
+
+      - name: Create the Python environment
+        run: |
+          python -m venv services/ai-service/.venv
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\services\ai-service\.venv\Scripts\python.exe -I -B -c "import sys; print(sys.version); print(sys.executable)"
+
+      - name: Install hash-verified test and adapter dependencies
+        working-directory: services/ai-service
+        run: >-
+          .\.venv\Scripts\python.exe -I -B -m pip --isolated --disable-pip-version-check
+          --no-cache-dir install --only-binary=:all: --require-hashes
+          -r requirements-mcp.lock -r requirements-ollama.lock
+
+      - name: Check dependency compatibility
+        run: .\services\ai-service\.venv\Scripts\python.exe -I -B -m pip check
+
+      - name: Verify the optional dependencies used by the public suite
+        run: .\services\ai-service\.venv\Scripts\python.exe -I -B -c "import mcp, httpx, pytest_asyncio"
+
+      - name: Run service tests, historical replay and CI report tests
+        run: >-
+          .\services\ai-service\.venv\Scripts\python.exe -I -B -m pytest
+          -c services/ai-service/pyproject.toml services/ai-service/tests
+          tests/evaluation/test_ticket_lookup_replay.py .github/scripts/test_check_test_reports.py
+          -q -rs -p no:cacheprovider --capture=sys --junitxml=test-results/pytest.xml
+
+      - name: Check Java and Python reports for unexpected skips
+        run: .\services\ai-service\.venv\Scripts\python.exe -I -B .github/scripts/check_test_reports.py
+
+      - name: Exercise MCP against the freshly built Java API
+        run: .\services\ai-service\.venv\Scripts\python.exe -I -B -u tests/e2e/model_selected_ticket_read.py
