@@ -1,8 +1,8 @@
 # Industrial Maintenance AI | Breakdown authorization matrix
 
-**Draft 0.1 · For review**
+**Draft 0.2 · For review**
 
-This draft applies the [approved operating decisions](business-vision-and-scope.md#2-operating-decisions) to the [breakdown workflow](breakdown-workflow.md). It describes planned business permissions. The proposed limits on staff access still need review.
+This draft applies the [approved operating decisions](business-vision-and-scope.md#2-operating-decisions) to the [breakdown workflow](breakdown-workflow.md). It describes planned business permissions. The [approved pilot policies](../decisions/0004-identity-and-tenancy.md) constrain the proposed staff limits and grant owners below.
 
 ## Who decides access
 
@@ -19,7 +19,7 @@ Under [D2](business-vision-and-scope.md#2-operating-decisions), a customer can r
 3. The reader has current access to both the site and the installed machine.
 4. If the case is restricted, the reader also has an explicit grant for that case.
 
-Show only the latest update published for that reader, the publication time and the next customer-facing action if known. Keep internal notes, private contact details and supplier costs private. Return the same response for missing and inaccessible requests. Recheck recipient access before sending or retrying a notification.
+Show only the latest eligible update published for that reader, the publication time and the next customer-facing action if known. Keep internal notes, private contact details and supplier costs private. Return the same response for missing and inaccessible requests. Recheck recipient access before sending or retrying a notification.
 
 | Actor | Permitted action | Limit |
 |---|---|---|
@@ -48,6 +48,53 @@ The [responsibilities](business-vision-and-scope.md#4-responsibilities) define w
 
 The ERP retains inventory and purchasing authority. Supplier clients may exchange only agreed commercial data. A partner credential grants no access to customer cases. Quotation acceptance and purchasing are outside this pilot.
 
+## Customer lookup decision
+
+**Approved business checks, proposed HTTP mapping.** The diagram starts after authentication and operation permission checks. Apply the [failure contract](../architecture/authentication.md#french-status-api) at every dependency boundary. A failed check due to an outage stops the read with 503. Only known outcomes follow the arrows.
+
+```mermaid
+flowchart TD
+    Start["Authenticated customer with read scope"] --> Tenant{"Current membership and request in selected customer?"}
+    Tenant -->|No| Hide["404 · Unavailable"]
+    Tenant -->|Yes| Contact{"Verified requester or designated contact?"}
+    Contact -->|No| Hide
+    Contact -->|Yes| Site{"Current site and machine access?"}
+    Site -->|No| Hide
+    Site -->|Yes| Restricted{"Restricted case?"}
+    Restricted -->|Yes| Grant{"Current approved case grant?"}
+    Grant -->|No| Hide
+    Grant -->|Yes| Eligible{"Eligible publication for this recipient?"}
+    Restricted -->|No| Eligible
+    Eligible -->|No| Empty["200 · No eligible update"]
+    Eligible -->|Yes| Show["200 · Latest eligible update"]
+```
+
+## Grant ownership and lifecycle
+
+**Approved constraints.** Membership administration stays within delegated customer boundaries. Provider access requires explicit assignment. Customer maintenance management and the provider service manager coordinate classification. A restricted grant requires authorized approval and the beneficiary cannot approve it in any capacity.
+
+**Proposed ownership.** The approving authority below also reviews, suspends and revokes within its own scope. The initiator can request early removal. A beneficiary cannot approve their own access. Applying this last restriction beyond restricted grants is a proposed safeguard.
+
+| Authority being granted | Requested or evidenced by | Approval and review owner | Scope ends on |
+|---|---|---|---|
+| Delegated customer administration | Verified customer representative | Customer maintenance manager under recorded delegation | Delegation expiry or withdrawal |
+| Customer membership | Customer manager | Delegated customer administrator | Departure or expiry |
+| Site access | Customer supervisor | Delegated administrator for that site | Transfer or loss of membership |
+| Installed machine access | Site supervisor | Customer maintenance manager for that site | Machine transfer or loss of site access |
+| Verified requester link | Assigned support agent records identity evidence | Support lead verifies the link | Invalidated link or membership end |
+| Designated contact | Customer maintenance manager nominates | Authorized customer delegate checks nomination and identity | Replacement or membership end |
+| Restricted case grant | Requester or sponsor identifies need | Authorized customer maintenance manager independent of the beneficiary | Case-specific expiry, loss of prerequisite or classification change |
+| Provider customer or site assignment | Support lead or operational lead | Service manager | End of cover, reassignment or expiry |
+| Job assignment | Dispatcher checks work authorization and clearances | Authorized dispatcher within service manager's approved scope | Replacement, completion or expiry. Subcontractors require an end time. |
+
+1. **Request.** Identify beneficiary, customer, specific resource, operation, reason, start, end and requester. A pending request gives no access. Record an explicit review date for open-ended authority. Record classification separately. Hold disclosure if classification cannot be established.
+2. **Decide.** Java checks the approver's current mandate and separation of duties against the person, including linked accounts. Record approval or rejection against the exact request version. A material change requires fresh approval.
+3. **Activate.** Java rechecks prerequisites and authority at activation. Use an inclusive start and exclusive end. Prevent duplicate active grants for the same scope. A denied, suspended, expired or revoked grant cannot authorize a read.
+4. **Review and end.** Review on role, site, employment, classification or assignment changes and at a recorded review date. Suspend overdue access. Enforce expiry on each read even if cleanup has not run. Record who changed what, when and why. End dependent rights together. Preserve unrelated grants and earlier authorship.
+5. **Restore.** Issue new decisions for ended grants. Require explicit review to lift a temporary hold. Rejoining never reactivates an old membership. Re-evaluate [publication visibility](../architecture/identity-and-tenancy.md#publication-visibility) before any disclosure or retry.
+
+The initial authorized customer representative, review intervals, substitute approvers and emergency removal process still require agreement. A missing approver never authorizes self-service access.
+
 ## Access checks for the pilot
 
 Use the same [two-visit request](breakdown-workflow.md#work-order-and-repeat-visits) for these checks. Change one condition at a time.
@@ -65,7 +112,7 @@ Use the same [two-visit request](breakdown-workflow.md#work-order-and-repeat-vis
 
 | Question | Proposed decision owners |
 |---|---|
-| Who approves, reviews and revokes contact designations, equipment access and restricted case grants? Can anyone approve their own access? | Customer maintenance manager and service manager |
+| Who confirms the proposed grant owners, temporary delegates and review deadlines? | Customer maintenance manager and service manager |
 | Which cases are restricted, and what additional checks apply to provider staff? | Customer maintenance manager and service manager |
 | Which customer, site or team assignments cover shared support queues and temporary cover? | Support lead and service manager |
 | Who may accept or dispute work for a customer, and how is delegation verified? | Customer maintenance manager and service manager |

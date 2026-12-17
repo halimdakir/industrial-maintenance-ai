@@ -1,6 +1,6 @@
 # Industrial Maintenance AI | Breakdown workflow
 
-**Draft 0.1 · For review**
+**Draft 0.2 · For review**
 
 This draft follows one breakdown from the first report to closure. It uses the [domain glossary](domain-glossary.md) and applies the [approved operating decisions](business-vision-and-scope.md#2-operating-decisions). The diagrams propose names for business stages. The workflow is planned.
 
@@ -14,7 +14,13 @@ For an authorized reader, show the latest update published for that reader, its 
 >
 > La première intervention est terminée. Nous attendons une pièce. Nous vous communiquerons la date de la prochaine visite dès qu’elle sera confirmée.
 
-For both a missing reference and a request the reader cannot access, use the same response, for example « Demande indisponible. » If the reader has access but no update has been published, the proposed wording is « Aucun point de situation publié pour le moment. »
+For both a missing reference and a request the reader cannot access, use the same response, for example « Demande indisponible. » For an authorized reader with no eligible publication, use « Aucun point de situation publié pour le moment. »
+
+## Telephone and email intake
+
+A person can report a breakdown by telephone or email without an account. Retain the reporter's claimed identity and channel separately from the authenticated support employee recording the report. Record receipt time, missing facts and any verification outcome. An unverified report can remain unlinked to a customer, machine or existing request.
+
+Neither a familiar sender address, caller ID nor a correct reference proves identity. Acknowledge receipt without confirming a case, giving a status or quoting earlier correspondence. Verify the person through a trusted channel such as a callback to a previously registered contact. Record a verified requester relationship separately when established. Before disclosure, check the [current customer permissions](authorization-matrix.md#customer-access) and the [recipient's eligible revision](../architecture/identity-and-tenancy.md#publication-visibility). Linking a duplicate report gives no new access.
 
 ## Handling a breakdown
 
@@ -69,22 +75,24 @@ Support can publish an update while work is still in progress. For each revision
 
 ```mermaid
 flowchart TD
-    Published["Published revision"] --> Attempt["Delivery attempt"]
+    Published["Published revision"] --> Check{"Still authorized and eligible?"}
+    Check -->|Yes| Attempt["Delivery attempt"]
+    Check -->|No| Stop["Withhold delivery"]
     Attempt -->|"Confirmed"| Delivered["Successful notification"]
     Attempt -->|"Failed"| FollowUp["Support lead owns follow-up"]
     Attempt -->|"Unknown"| Unknown["Delivery unconfirmed"]
-    FollowUp -->|"Another verified channel"| Attempt
+    FollowUp -->|"Another verified channel"| Check
     Published -->|"Correction needed"| Correction["Publish a linked revision"]
-    Correction --> Attempt
+    Correction --> Check
 ```
 
-Keep the original revision and all attempts. A failed message followed by a successful callback leaves two records. An unknown outcome cannot count as success. Record any response from the customer maintenance manager separately, including acceptance or a dispute.
+Apply the [proposed correction and withdrawal rules](../architecture/identity-and-tenancy.md#corrections-and-changes-in-access) to pending deliveries. Keep the original revision and all attempts. A failed message followed by a successful callback leaves two records. An unknown outcome cannot count as success. Record any response from the customer maintenance manager separately, including acceptance or a dispute.
 
 ## Decisions still needed
 
 - **Support lead and maintenance engineer** — Should support issue a request reference before identifying the machine? When does a second fault or another affected machine need its own request?
 - **Service manager and contract administrator** — When does additional work need a new work order instead of a revised authorization?
 - **Service manager and customer maintenance manager** — Which recipients must receive the final update, and when is explicit acceptance required?
-- **Support lead and customer representative** — What should an authorized reader see before the first publication? How should support investigate unknown delivery outcomes?
+- **Support lead and customer representative** — How should support investigate unknown delivery outcomes and handle prior recipients after withdrawal?
 
 The [remaining discovery questions](business-vision-and-scope.md#8-delivery-constraints-and-remaining-discovery) cover deadlines, declined work, reopening conditions and ERP freshness.
