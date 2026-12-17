@@ -1,6 +1,6 @@
 # Industrial Maintenance AI | Architecture
 
-**Updated:** 2026-12-14
+**Updated:** 2026-12-17
 
 The [approved pilot](requirements/business-vision-and-scope.md) covers breakdowns for independent industrial customers. The current software demonstrates classification and read-only lookup on synthetic English IT tickets.
 
@@ -11,16 +11,53 @@ The [product overview](../README.md) includes setup, usage and the target archit
 | Category | Current position |
 |---|---|
 | Accepted project requirements and boundaries | [ADR-0001](decisions/0001-maintenance-boundaries.md) records maintenance scope and ownership. Keycloak manages identity. Java authorizes operations and enforces approvals. Python orchestrates AI tasks within authorized scope. |
-| Proposed architecture | Service topology, tenant model, delegation mechanism, storage layout, workflow framework, client authentication and deployment details below require decisions before their implementation. |
-| Accepted ADRs | [Offline classification](decisions/0002-offline-ticket-classification.md) · [Read-only ticket lookup](decisions/0003-read-only-ticket-lookup.md) · [Classification CLI and local inference](decisions/0009-classification-cli-and-local-inference.md) · [Python service package layout](decisions/0010-python-service-package-layout.md) · [Java ticket API](decisions/0011-enterprise-ticket-api.md) |
+| Approved pilot design | [ADR-0004](decisions/0004-identity-and-tenancy.md) defines identity and tenant boundaries. The [conceptual model](architecture/identity-and-tenancy.md) describes memberships, assignments and publication recipients. |
+| Proposed architecture | Deployment topology, delegated credentials, physical database design, workflow framework and browser session handling remain open. |
+| Accepted ticket workflow ADRs | [Offline classification](decisions/0002-offline-ticket-classification.md) · [Read-only ticket lookup](decisions/0003-read-only-ticket-lookup.md) · [Classification CLI and local inference](decisions/0009-classification-cli-and-local-inference.md) · [Python service package layout](decisions/0010-python-service-package-layout.md) · [Java ticket API](decisions/0011-enterprise-ticket-api.md) |
 | Implemented functionality | Python classifies tickets and orchestrates a single read-only lookup. The Java API serves a fixed synthetic caller on IPv4 loopback. Authenticated service integration is planned. |
+
+### French identity and access design
+
+The [identity model](architecture/identity-and-tenancy.md) and [ADR-0004](decisions/0004-identity-and-tenancy.md) define the approved boundaries. Ordinary status reads use the approved [statement snapshot](architecture/tenant-data.md#read-and-revocation-ordering). Sensitive writes, approvals and permission changes require stronger transactional coordination. The linked specifications also identify proposals awaiting review. The authenticated maintenance workflow has not been implemented.
+
+| Review question | Specification |
+|---|---|
+| How does a user sign in and how does the API fail safely? | [OIDC and PKCE sequence](architecture/authentication.md#sign-in-flow) · [Account lifecycle](architecture/authentication.md#identity-changes) · [API outcomes](architecture/authentication.md#french-status-api) |
+| Whose request and which update may a user see? | [Relationship model](architecture/identity-and-tenancy.md#conceptual-relationships) · [Decision diagram](requirements/authorization-matrix.md#customer-lookup-decision) · [Grant owners](requirements/authorization-matrix.md#grant-ownership-and-lifecycle) · [Publication lifecycle](architecture/identity-and-tenancy.md#corrections-and-changes-in-access) |
+| What happens when access changes during a read? | [Data integrity and transaction ordering](architecture/tenant-data.md) · [Threats and reproducible scenarios](architecture/security-scenarios.md) |
+
+Start with isolated local sign-in, then validate the API token boundary. Introduce migrations, persistence and tenant checks together before exposing the French read. Keep the existing English checks independent throughout.
 
 ### Current ticket read path
 
-1. An asynchronous provider returns a JSON proposal. Python validates the decision and arguments. A lookup requires a supported status question with exactly the proposed ticket ID.
-2. The MCP client discovers the fixed tool over stdio. Trusted startup configuration selects the backend. In Java mode the child sends a single GET containing the ticket ID to the loopback API.
-3. Java checks the fixture caller's tenant and permitted IDs. A denied or missing ticket yields the same unavailable response. A Java failure ends the lookup without a fixture fallback.
-4. Python validates the returned ID and status and formats the answer. The workflow and MCP client each record an opaque request ID, elapsed time, attempt counts and an outcome.
+**Implemented for English regression cases.** Trusted startup configuration selects the backend. This diagram shows Java mode with a fixed caller. A model proposes a lookup in JSON. Python controls execution.
+
+```mermaid
+sequenceDiagram
+    participant P as Python workflow
+    participant M as Model provider
+    participant C as MCP client
+    participant S as MCP server
+    participant J as Loopback Java API
+    P->>M: Submit question
+    M-->>P: JSON proposal
+    P->>P: Validate decision, full question and matching ID
+    opt Valid lookup proposal
+        P->>C: Request ticket by ID
+        C->>S: Initialize and discover tools over stdio
+        S-->>C: Tool name and schemas
+        C->>C: Verify protocol and expected tool contract
+        C->>S: Call lookup_ticket
+        S->>J: One GET with ticket ID
+        J->>J: Check fixture tenant and permitted IDs
+        J-->>S: Ticket or unavailable
+        S-->>C: Structured result
+        C-->>P: Validated result
+        P->>P: Check returned ID and status before answering
+    end
+```
+
+A missing or denied ticket gives the same unavailable response. Java failure ends the lookup without fallback. The workflow and MCP client each record an opaque request ID, elapsed time, attempt counts and an outcome.
 
 The in-memory reader supports isolated tests. The [cross-process check](../tests/e2e/model_selected_ticket_read.py) exercises the Java-backed route, and the [offline replay](../tests/evaluation/ticket-lookup-replay.md) isolates the effect of the question check on archived replies.
 
@@ -97,7 +134,7 @@ Initial provider and tool prototypes use deterministic stubs and synthetic fixtu
 
 ## Proposed read and write flows
 
-**French status lookup.** Java validates the signed-in customer’s organization, relationship to the request, site and machine access, and any required case grant. Return only the published status, publication time and known next customer-facing action. Missing and inaccessible references give the same response. The [access scenarios](requirements/authorization-matrix.md#access-checks-for-the-pilot) cover revocation and isolation.
+**French status lookup.** Java validates the signed-in customer’s organization, relationship to the request, site and machine access, and any required case grant. Return only the latest eligible status, publication time and known next customer-facing action, or the authorized no-publication message. Missing and inaccessible references give the same response. The [access scenarios](requirements/authorization-matrix.md#access-checks-for-the-pilot) cover revocation and isolation.
 
 **Optional AI assistance.** Java checks access before invoking Python with authenticated, scoped context. Python validates the response and enforces retrieval constraints. Java authorizes any business tool lookup again. Citations must refer to retrieved, authorized sources. Abstain when evidence is insufficient. Compare direct API use with MCP for a shared read before adding new tools.
 
@@ -114,7 +151,7 @@ Approval schema, transaction boundaries, reapproval rules, compensation and any 
 
 ## Data ownership, lifecycle and ingestion
 
-Proposed ownership is Java for business data, approvals and business audit; Python for retrieval indexes and orchestration checkpoints; Keycloak for its own identity store. Assign separate database roles and migration ownership. Decide where tenant membership and document ACL policy are authoritative before persistence integration.
+Under the approved design, Java owns business data, permissions, approvals and business audit. Keycloak owns identity records. Tenant business data will share a PostgreSQL schema. Proposed service boundaries give Python responsibility for retrieval indexes and checkpoints, with separate database roles and migration ownership. Document permission propagation remains open.
 
 Retain source identifiers, checksums, document versions and chunk provenance. Validate file types and sizes, bound extraction time, reject unsupported inputs and prevent documents from causing unrestricted external fetches. Treat extracted content and tool results as untrusted even when the source is authorized.
 
@@ -145,9 +182,9 @@ The following topics remain open. The local classification deadline is documente
 
 | ADR topic | Decision to resolve and meaningful alternative |
 |---|---|
-| French maintenance contract | Define the published response before the first update, distinguish service failures from access denials and keep fixture identities out of authenticated requests. |
+| French maintenance contract | Review the [HTTP outcomes](architecture/authentication.md#french-status-api) before defining the OpenAPI payload and error contract. |
 | 0002 — Provider adapter | Choose data handling rules and operational budgets for any hosted provider. Compare a direct adapter with a framework integration. |
-| 0004 — Identity/tenant model | Shared realm versus realm per tenant; membership/ACL authority, scoped delegation, revocation and browser authentication |
+| [Identity and tenancy](decisions/0004-identity-and-tenancy.md) | Confirm grant owners, emergency mandates, identity reconciliation deadlines and corrective notification time limits. Select scoped delegation and browser session mechanisms. |
 | 0005 — RAG data model | PostgreSQL/pgvector/full-text versus separate vector storage; schema/role ownership, migrations, ACL propagation and row-level security |
 | 0006 — Agent orchestration | Persisted bounded state machine versus LangGraph; authoritative approval schema, checkpoints, replay, recovery and retention |
 | 0007 — Graph adoption | Relational joins/hybrid retrieval versus Neo4j/GraphRAG on a labeled relationship question set; keep/reject based on evidence |

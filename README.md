@@ -132,5 +132,6 @@ flowchart TD
 - [Business vision and scope](docs/requirements/business-vision-and-scope.md) is the approved baseline. The next two entries group the six supporting drafts for review.
 - [Domain glossary](docs/requirements/domain-glossary.md) · [Breakdown workflow](docs/requirements/breakdown-workflow.md) · [Authorization matrix](docs/requirements/authorization-matrix.md)
 - [Functional requirements](docs/requirements/functional-requirements.md) · [Quality and supplier requirements](docs/requirements/non-functional-requirements.md) · [AI use cases and evaluation](docs/requirements/ai-use-cases-and-evaluation.md)
+- [Identity and tenancy](docs/architecture.md#french-identity-and-access-design) · [Implemented MCP ticket lookup](docs/architecture.md#current-ticket-read-path)
 - [Architecture decision records](docs/decisions/) explain the contracts, implementation choices and trade-offs.
 - [Historical ticket lookup evaluation](tests/evaluation/ticket-lookup-v1.md#live-model-workflow-evaluation) records the original model replies, access outcomes and timings.

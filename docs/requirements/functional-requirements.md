@@ -1,6 +1,6 @@
 # Industrial Maintenance AI | Breakdown pilot functional requirements
 
-**Draft 0.1 · For review**
+**Draft 0.2 · For review**
 
 These requirements translate the [approved pilot scope](business-vision-and-scope.md#3-first-delivery-and-scope) into observable outcomes. The scenarios use synthetic data from the [two-visit breakdown workflow](breakdown-workflow.md). They describe expected behavior for the planned French service. The existing English ticket lookup and its evaluation results remain separate.
 
@@ -12,7 +12,7 @@ The identifiers below link each requirement to its acceptance scenarios. The [op
 |---|---|
 | FR-01 | Let an authenticated customer look up a request in French without AI. Show the published status, publication time and next customer-facing action if known. |
 | FR-02 | Java checks the reader’s current customer membership, relationship to the request, site and machine access and any required case grant before each disclosure. Return the same customer response for missing and inaccessible references. |
-| FR-03 | Let support record phone and email reports without AI. Preserve the reporter, recording agent, channel, receipt time, site, machine description, impact and missing details. |
+| FR-03 | Let support record phone and email reports without AI or a reporter account. Keep the verified requester relationship separate. Preserve the reporter, recording agent, channel, receipt time, site, machine description, impact and missing details. |
 | FR-04 | Keep uncertain machine matches pending. Let support link repeat contacts to a request while retaining each original report and the support lead’s confirmation of duplicate links. |
 | FR-05 | Allow availability checks before authorization. Require a work order with manager-approved scope, applicable coverage or commercial authorization, and any required technical clearance before confirming an assignment. Retain the contract revision and decision used. |
 | FR-06 | End assignment-based access on reassignment. Require an explicit, time-limited scope for subcontractors. |
@@ -31,7 +31,7 @@ Use request **DI-1042** for the bagging machine on line 3. Run each scenario ind
 |---|---|---|---|
 | AC-01 · FR-01 | The verified requester has current access. Support published an update at 14:30 Paris time on 10 December 2026. A later internal note suggests a visit date. | The requester looks up DI-1042 with AI unavailable. | Show the French update, its publication time and the promised scheduling follow-up. Omit the tentative date, internal notes, private contacts and supplier costs. |
 | AC-02 · FR-02 | A signed-in reader belongs to another customer, or is a same-site colleague with machine access but no relationship to the request. | Each reader looks up DI-1042 and a missing reference. | Both lookups give the same unavailable response for each reader. |
-| AC-03 · FR-02 | A designated contact has current site and equipment access to a restricted case. | The contact looks up the case before and after receiving an explicit case grant, then again after losing machine access. | Only the middle lookup returns the published update. |
+| AC-03 · FR-02 | A previously eligible recipient remains a designated contact with current site and equipment access after the case becomes restricted. | The contact looks up the case before and after receiving an explicit case grant, then again after losing machine access. | Only the middle lookup returns the published update. |
 
 ### Intake and qualification
 
@@ -69,6 +69,6 @@ Use request **DI-1042** for the bagging machine on line 3. Run each scenario ind
 
 ## Decisions that affect acceptance
 
-The scenarios assume known case restrictions, acceptance obligations and stock freshness where relevant. The [open business questions](business-vision-and-scope.md#8-delivery-constraints-and-remaining-discovery) still govern how to determine them. The [authorization matrix](authorization-matrix.md#decisions-still-needed) leaves grant administration and provider scope open.
+The scenarios assume known case restrictions, acceptance obligations and stock freshness where relevant. The [open business questions](business-vision-and-scope.md#8-delivery-constraints-and-remaining-discovery) still govern how to determine them. The [authorization matrix](authorization-matrix.md#decisions-still-needed) proposes grant administration and provider scope for review.
 
-The response before first publication, the timing of request creation and the rules for additional work remain [workflow decisions](breakdown-workflow.md#decisions-still-needed). The two-visit example assumes one work order covers both visits.
+The [authorized no-publication response](breakdown-workflow.md#customer-status-lookup) also covers a newly designated contact with no eligible revision. The timing of request creation and the rules for additional work remain [workflow decisions](breakdown-workflow.md#decisions-still-needed). The two-visit example assumes one work order covers both visits.
