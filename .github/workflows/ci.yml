@@ -76,27 +76,16 @@ jobs:
       - name: Verify the optional dependencies used by the public suite
         run: .\services\ai-service\.venv\Scripts\python.exe -I -B -c "import mcp, httpx, pytest_asyncio"
 
-      - name: Run service tests, historical replay and CI report tests
-        id: regression_tests
+      - name: Run Python service tests and historical replay
         run: |
           if (Test-Path -LiteralPath test-results/pytest.xml) { throw 'Unexpected pre-existing pytest report' }
           .\services\ai-service\.venv\Scripts\python.exe -I -B -m pytest `
           -c services/ai-service/pyproject.toml services/ai-service/tests `
-          tests/evaluation/test_ticket_lookup_replay.py .github/scripts/test_check_test_reports.py `
+          tests/evaluation/test_ticket_lookup_replay.py `
           -q -rs -p no:cacheprovider --capture=sys --junitxml=test-results/pytest.xml
           exit $LASTEXITCODE
 
-      - name: Validate API and pytest reports with Python
-        run: |
-          $timer = [Diagnostics.Stopwatch]::StartNew()
-          .\services\ai-service\.venv\Scripts\python.exe -I -B .github/scripts/check_test_reports.py
-          $code = $LASTEXITCODE
-          Write-Host "Python validation took $($timer.ElapsedMilliseconds) ms"
-          exit $code
-
       - name: Validate API, tooling and pytest reports with Java
-        # Run after a Python checker failure too. Both step outcomes remain required.
-        if: ${{ !cancelled() && steps.regression_tests.outcome == 'success' }}
         run: |
           $timer = [Diagnostics.Stopwatch]::StartNew()
           java -jar tools/ci-report-checker/target/ci-report-checker.jar

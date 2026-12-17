@@ -109,7 +109,7 @@ final class ReportPolicy {
                 value = Pattern.compile(DECIMAL).matcher(value.replace("_", ""))
                         .replaceAll(m -> Integer.toString(Character.digit(m.group().codePointAt(0), 10)));
             }
-            // The pinned Python checker uses the default 4,300 decimal digit limit.
+            // Preserve the CPython 3.11 default limit of 4,300 decimal digits.
             int sign = value.startsWith("+") || value.startsWith("-") ? 1 : 0;
             if (value.length() - sign > 4300) {
                 throw new NumberFormatException();
