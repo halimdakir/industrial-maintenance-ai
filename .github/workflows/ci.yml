@@ -49,6 +49,14 @@ jobs:
           .\mvnw.cmd --batch-mode --no-transfer-progress --strict-checksums --show-version -DfailIfNoTests=true clean verify
           exit $LASTEXITCODE
 
+      - name: Build and test the Java report checker
+        run: |
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          .\services\enterprise-api\mvnw.cmd -f tools/ci-report-checker/pom.xml --batch-mode --no-transfer-progress --strict-checksums clean verify
+          $code = $LASTEXITCODE
+          Write-Host "Java checker build took $($timer.ElapsedMilliseconds) ms"
+          exit $code
+
       - name: Create the Python environment
         run: |
           python -m venv services/ai-service/.venv
@@ -68,15 +76,22 @@ jobs:
       - name: Verify the optional dependencies used by the public suite
         run: .\services\ai-service\.venv\Scripts\python.exe -I -B -c "import mcp, httpx, pytest_asyncio"
 
-      - name: Run service tests, historical replay and CI report tests
-        run: >-
-          .\services\ai-service\.venv\Scripts\python.exe -I -B -m pytest
-          -c services/ai-service/pyproject.toml services/ai-service/tests
-          tests/evaluation/test_ticket_lookup_replay.py .github/scripts/test_check_test_reports.py
+      - name: Run Python service tests and historical replay
+        run: |
+          if (Test-Path -LiteralPath test-results/pytest.xml) { throw 'Unexpected pre-existing pytest report' }
+          .\services\ai-service\.venv\Scripts\python.exe -I -B -m pytest `
+          -c services/ai-service/pyproject.toml services/ai-service/tests `
+          tests/evaluation/test_ticket_lookup_replay.py `
           -q -rs -p no:cacheprovider --capture=sys --junitxml=test-results/pytest.xml
+          exit $LASTEXITCODE
 
-      - name: Check Java and Python reports for unexpected skips
-        run: .\services\ai-service\.venv\Scripts\python.exe -I -B .github/scripts/check_test_reports.py
+      - name: Validate API, tooling and pytest reports with Java
+        run: |
+          $timer = [Diagnostics.Stopwatch]::StartNew()
+          java -jar tools/ci-report-checker/target/ci-report-checker.jar
+          $code = $LASTEXITCODE
+          Write-Host "Java validation took $($timer.ElapsedMilliseconds) ms"
+          exit $code
 
       - name: Exercise MCP against the freshly built Java API
         run: .\services\ai-service\.venv\Scripts\python.exe -I -B -u tests/e2e/model_selected_ticket_read.py
