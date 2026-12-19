@@ -2,7 +2,7 @@
 
 Use Docker Compose with Linux containers from the repository root. Keep the built-in
 `master` realm for administration. The [development realm](industrial-maintenance-dev-realm.json)
-defines a public OIDC client for native sign-in. No application users are included.
+defines a public OIDC client for native sign-in. User provisioning is a separate step.
 
 HTTP on `127.0.0.1:18080` is for synthetic development only. Other local processes
 can reach it. Keep the project bridge dedicated to Keycloak and leave the management
@@ -81,6 +81,77 @@ Expect `healthy`, a single host mapping `127.0.0.1:18080->8080/tcp` and the
 application issuer above. The health check requests `/health/ready` inside the
 container on port 9000. Discovery also tests the published HTTP endpoint.
 
+## Provision synthetic identities
+
+Use the same two steps on a fresh checkout and on an existing development
+volume. Start Keycloak as above, then run the [provisioner](ProvisionIdentities.java)
+before using the native client. The seed contains no passwords. The provisioner
+updates the stored realm through the loopback Admin REST API. It does not import
+over an existing realm or access Keycloak's database.
+
+Use Windows PowerShell 5.1 and JDK 25 from the repository root. The
+[launcher](Provision-Identities.ps1) expects the local Maven cache under
+`.cache/enterprise-api/repository`. It checks SHA-256 for Jackson core and
+databind 3.1.8 and annotations 2.21. Populate that cache through the enterprise
+API Maven build with `-Dmaven.repo.local` pointing to that directory. The tool
+does not download dependencies. Use the local Linux engine and the default
+Compose project name.
+
+```powershell
+.\infra\keycloak\Provision-Identities.ps1
+.\infra\keycloak\Provision-Identities.ps1 -Check
+```
+
+The launcher checks the running image, loopback binding and Windows permissions.
+Use it instead of invoking the Java source directly. The tool uses the temporary
+master administrator with the built-in `admin-cli` for local setup only. Run it
+on a trusted workstation while that account is active. Before retiring bootstrap
+access, migrate provisioning to a separately authorized administrative identity.
+
+| Login | Enabled | Eligible for the optional read scope |
+|---|---|---|
+| `camille`, `alex`, `lou` | Yes | Yes |
+| `intake-agent` | Yes | No |
+| `disabled` | No | No |
+
+The required profile fields use synthetic names and reserved `.invalid`
+addresses. For local sign-in, open only the relevant
+`.cache/keycloak-dev/fixtures/<login>.json` in a trusted local viewer without
+history or synchronization. Use the username and password privately, then
+close the file. Keep these owner-only plaintext records out of logs, shared
+screens, backups to public locations and Git. Never print the files or put
+passwords in command arguments. Local administrators can still access them.
+
+Run one provisioner at a time. Each new user gets an independent random
+password. The local record binds the login to the server's generated user ID.
+Completed installations are verification-only on rerun. `-Check` explicitly
+disallows configuration writes. A missing record, replaced user, changed
+status or revoked reader role requires review. The Admin REST calls are
+separate transactions. If interrupted, inspect the account and its local
+record before retrying. Do not remove records or reset the volume to force
+reprovisioning. The check confirms a password is configured without trying it.
+
+### Scope policy
+
+Only `basic` remains a default client scope. It supplies the subject.
+Detach profile, email, roles, allowed origins and ACR from this registration.
+Leave address, phone, offline access, organization and MicroProfile JWT
+unlinked. Other clients retain their realm scopes.
+
+Request `openid maintenance.status.read` for customer status lookup. The
+optional [client scope](https://www.keycloak.org/docs/latest/server_admin/#_client_scopes)
+requires the native client's `status-reader` role. The dedicated audience
+mapper still targets `enterprise-api` access tokens. No tenant or case
+permissions belong in the token.
+
+In the console, inspect **Users → Role mapping**, then **Client scopes →
+maintenance.status.read → Scope**. Under **Clients → maintenance-native-client
+→ Client scopes → Evaluate**, compare Camille and the intake agent with and
+without the optional scope. Only Camille in this comparison should receive
+the requested read scope. The tool compares example claims for every enabled
+fixture. These are simulations. Real sign-in, token validation and business
+authorization require separate checks.
+
 ## Verify the native client
 
 Run the [authorization check](CheckAuthorization.java) with JDK 25 from the
@@ -94,7 +165,7 @@ if ($LASTEXITCODE) { throw 'Authorization check failed' }
 The check reserves two OS-assigned ports on IPv4 loopback. Keycloak accepts
 `http://127.0.0.1:<port>/oauth2/callback` for the portless registration
 `http://127.0.0.1/oauth2/callback` under [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3).
-It needs no wildcard. Invalid redirects must fail locally without a redirect.
+It needs no wildcard. The check also requests the optional read scope. Invalid redirects must fail locally without a redirect.
 Missing or unsupported PKCE must return an error to the valid callback.
 
 The probe uses fixed synthetic parameters, never follows redirects and stops

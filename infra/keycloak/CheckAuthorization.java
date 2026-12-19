@@ -12,7 +12,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 static final String ISSUER = "http://127.0.0.1:18080/realms/industrial-maintenance-dev";
 static final String AUTH = ISSUER + "/protocol/openid-connect/auth"
-        + "?client_id=maintenance-native-client&response_type=code&scope=openid"
+        + "?client_id=maintenance-native-client&response_type=code"
         + "&state=probe&nonce=probe&redirect_uri=";
 // RFC 7636 Appendix B test vector. A real login requires a fresh verifier.
 static final String CHALLENGE = "&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
@@ -31,6 +31,10 @@ void main() throws IOException, InterruptedException {
         }
 
         String callback = callback(first);
+        var scoped = authorize(http, callback, CHALLENGE + METHOD, "openid maintenance.status.read");
+        require(scoped.statusCode() == 200 && scoped.body().contains("id=\"kc-form-login\""),
+                "Expected a login form when requesting the optional read scope");
+
         for (String pkce : List.of("", METHOD, CHALLENGE,
                 CHALLENGE + "&code_challenge_method=plain",
                 CHALLENGE + "&code_challenge_method=S999")) {
@@ -54,7 +58,7 @@ void main() throws IOException, InterruptedException {
                             && response.body().contains("redirect_uri"),
                     "Expected rejection without a Location header for " + invalid);
         }
-        IO.println("Passed: two login forms, five PKCE rejections and seven redirect rejections.");
+        IO.println("Passed: two loopback ports, optional scope request, five PKCE rejections and seven redirect rejections.");
     }
 }
 
@@ -64,7 +68,13 @@ String callback(ServerSocket socket) {
 
 HttpResponse<String> authorize(HttpClient http, String callback, String pkce)
         throws IOException, InterruptedException {
-    var uri = URI.create(AUTH + URLEncoder.encode(callback, UTF_8) + pkce);
+    return authorize(http, callback, pkce, "openid");
+}
+
+HttpResponse<String> authorize(HttpClient http, String callback, String pkce, String scope)
+        throws IOException, InterruptedException {
+    var uri = URI.create(AUTH + URLEncoder.encode(callback, UTF_8)
+            + "&scope=" + URLEncoder.encode(scope, UTF_8) + pkce);
     var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10)).build();
     return http.send(request, HttpResponse.BodyHandlers.ofString(UTF_8));
 }
