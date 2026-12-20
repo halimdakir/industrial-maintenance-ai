@@ -1,7 +1,7 @@
 # Native OIDC authorization client
 
 This standalone Java 25 desktop tool authenticates a synthetic user with
-[local Keycloak](../../infra/keycloak/README.md). It exchanges one authorization
+[local Keycloak](../../infra/keycloak/README.md). It exchanges an authorization
 code, validates the ID token and prints a redacted summary. It never calls the
 maintenance API.
 
@@ -28,7 +28,8 @@ to the terminal after the callback. Press Enter to cancel. Closing the browser
 alone does not notify the client. The callback expires after three minutes.
 
 The process exits with status 1 if authentication fails, times out, is cancelled
-or requires an unavailable browser. The browser confirms callback receipt. Check the terminal for the separate
+or requires an unavailable browser. The browser confirms callback receipt.
+Check the terminal for the separate
 ID-token validation result. With a fresh browser session, sign in as `camille`
 using the protected local fixture described in the Keycloak setup. Expect the
 read scope in the grant and the access-token observation. Repeat in a separate
@@ -42,6 +43,44 @@ The browser necessarily processes the authorization URL and callback query.
 The response requests no storage or referrer and replaces the current history
 entry where scripts are enabled. This cannot clear prior browser or OS records.
 Exiting this tool leaves the browser's Keycloak session in place.
+
+## Interactive session
+
+Enable rotation as described in the [realm setup](../../infra/keycloak/README.md#provision-synthetic-identities).
+The default run exits after authentication. To keep the credentials in memory
+for an interactive session, run the following command from the repository root.
+
+```powershell
+java -jar tools/oidc-native-client/target/oidc-native-client.jar --session
+```
+
+- Enter `status` now and after the displayed lifetime. This checks a local
+  deadline measured from request start. It cannot detect early revocation.
+- Enter `renew` to replace the access and refresh credentials together. Try
+  again to use the replacement. Renewal is explicit, never automatically
+  retried. Missing rotation, an invalid grant, a timeout or failed validation
+  ends the session. Restart with `--reauthenticate` to request `prompt=login`.
+- Enter `local` to discard local credentials. A rerun may use browser SSO.
+  Closing input or reaching the ten-minute command deadline also ends local use.
+- Enter `logout` to clear local credentials and open the pinned Keycloak logout
+  endpoint with only the client ID. Confirm in the same browser profile. Enter
+  `check` to start a fresh, state- and issuer-bound `prompt=none` request.
+  Only `login_required` confirms that this browser now requires sign-in.
+  Any returned code is discarded. Cancellation leaves remote logout unconfirmed.
+
+The [logout specification](https://openid.net/specs/openid-connect-rpinitiated-1_0.html#RPLogout)
+limits HTTP return URLs to confidential clients. This public development client
+uses no post-logout redirect or ID-token hint. Confirmation applies to the
+current browser session. A different profile cannot establish the state of
+the original one. Remote logout can invalidate online refresh credentials
+while issued access tokens still have time remaining.
+
+[Refresh responses](https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse)
+may omit the ID token. If present, verify it again and preserve the original
+identity, authorized party, and any supplied authentication time and nonce.
+Reject scope expansion. A single renewal can be in flight. Local close interrupts
+it and prevents late results from restoring credentials. Clearing Java references
+does not guarantee memory erasure.
 
 ## Checks
 
@@ -60,7 +99,8 @@ The probe requests the login page, then asks Keycloak for a response without
 interaction or browser cookies. It checks the resulting `login_required`
 redirect against the reserved callback before delivering it locally. It never
 submits a password or follows an arbitrary redirect. It also verifies that a
-synthetic invalid code produces an explicit grant rejection.
+synthetic invalid code produces an explicit grant rejection and that Keycloak
+rejects logout redirects even to the registered login callback.
 
 ## Security boundaries
 
@@ -81,11 +121,11 @@ synthetic invalid code produces an explicit grant rejection.
   timeout or error start a fresh sign-in. The code may already be consumed.
 - Require Keycloak's explicit Bearer lifetime and granted scopes, including
   `openid`. Accept the requested read scope only when returned. Keep credentials
-  in memory for this run. The tool neither renews tokens nor ends the SSO session.
+  in memory for this run. Only session mode supports explicit renewal and browser logout.
 
 ## Trust and key rotation
 
-Each sign-in fetches the issuer's public keys once. Require a single compatible
+Each ID-token check fetches the issuer's public keys once. Require a single compatible
 RSA verification key with the indicated `kid`. Reject unknown or ambiguous IDs
 and fail closed if retrieval fails. A new run sees rotated keys without a
 persistent cache. Token headers cannot direct the client to another key source.

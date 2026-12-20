@@ -6,8 +6,10 @@ import com.nimbusds.openid.connect.sdk.Nonce;
 import org.junit.jupiter.api.Test;
 
 import java.net.URI;
+import java.net.URLEncoder;
 import java.time.Duration;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.junit.jupiter.api.Assertions.*;
 
 // Opt in explicitly with -Dtest=KeycloakProbe. No browser cookies or credentials.
@@ -17,6 +19,17 @@ class KeycloakProbe {
                 new CodeVerifier(), new Nonce(), LoginAttemptTest.REDIRECT, Provider.discover());
         var failure = assertThrows(TokenExchange.Failure.class, () -> TokenExchange.exchange(grant));
         assertEquals("Authorization grant rejected.", failure.getMessage());
+    }
+
+    @Test void logoutCannotRedirectEvenToTheRegisteredLoginCallback() throws Exception {
+        var endpoint = Provider.discover().logout();
+        for (String target : new String[]{LoginAttemptTest.REDIRECT.toString(), "https://other.invalid/"}) {
+            var uri = URI.create(endpoint + "?client_id=" + LoginAttempt.CLIENT.getValue()
+                    + "&post_logout_redirect_uri=" + URLEncoder.encode(target, UTF_8));
+            var response = CallbackServerTest.send(uri, "GET");
+            assertEquals(400, response.statusCode());
+            assertTrue(response.headers().allValues("Location").isEmpty());
+        }
     }
 
     @Test void liveDiscoveryLoginPageAndNoSessionError() throws Exception {

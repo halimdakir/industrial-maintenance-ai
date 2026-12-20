@@ -16,6 +16,8 @@ with `git check-ignore -v -- .cache/keycloak-dev/bootstrap.conf`. Stop if it doe
 not. If the file exists, preserve it.
 
 Create the file under a private directory with access restricted to your account.
+On Windows disable inheritance for the file and retain only an explicit
+allow rule for your own account. The launcher checks both conditions.
 Use a password manager to generate a unique local username and a random password
 (32 random bytes encoded as hex). Save as UTF-8 without a BOM, one `key=value`
 per line using the keys `bootstrap-admin-username` and `bootstrap-admin-password`.
@@ -83,18 +85,42 @@ container on port 9000. Discovery also tests the published HTTP endpoint.
 
 ## Provision synthetic identities
 
-Use the same two steps on a fresh checkout and on an existing development
-volume. Start Keycloak as above, then run the [provisioner](ProvisionIdentities.java)
+The seed enables [refresh rotation](https://www.keycloak.org/docs/latest/server_admin/index.html#_timeouts)
+with zero reuse. For a populated development realm created before this change,
+first run `-Check`. If rotation is disabled or the old logout default remains,
+review **Realm settings → Tokens** and any existing clients. This policy affects every client in that
+development realm. With the prerequisites below, run
+`.\infra\keycloak\Provision-Identities.ps1 -UpgradeLifecycle` once. It checks all
+existing fixtures and mappings before enabling rotation and setting the native client's
+`post.logout.redirect.uris` to `-`. This explicitly disables Keycloak's fallback
+to login redirects. The migration accepts an absent or `+` legacy default,
+refuses custom return lists or nonzero reuse and preserves other attributes.
+Avoid concurrent admin edits. The client and realm changes are separate REST
+updates. After an interruption check the configuration and repeat the upgrade.
+A second run verifies without writes. Do not use this migration to repair
+unrelated drift.
+
+For new installations and migrated volumes, start Keycloak as above,
+then run the [provisioner](ProvisionIdentities.java)
 before using the native client. The seed contains no passwords. The provisioner
 updates the stored realm through the loopback Admin REST API. It does not import
 over an existing realm or access Keycloak's database.
 
-Use Windows PowerShell 5.1 and JDK 25 from the repository root. The
-[launcher](Provision-Identities.ps1) expects the local Maven cache under
+Use Windows PowerShell 5.1 and JDK 25 from the repository root.
+Set both `JAVA_HOME` and the current shell's `PATH` to select the same JDK.
+On an empty checkout populate the reviewed dependencies first.
+
+```powershell
+$env:PATH = "$env:JAVA_HOME/bin;$env:PATH"
+& .\services\enterprise-api\mvnw.cmd -f services/enterprise-api/pom.xml -B -ntp -C `
+    "-Dmaven.repo.local=$PWD/.cache/enterprise-api/repository" clean verify
+if ($LASTEXITCODE) { throw 'API dependency resolution or build failed' }
+```
+
+The [launcher](Provision-Identities.ps1) expects the local Maven cache under
 `.cache/enterprise-api/repository`. It checks SHA-256 for Jackson core and
-databind 3.1.8 and annotations 2.21. Populate that cache through the enterprise
-API Maven build with `-Dmaven.repo.local` pointing to that directory. The tool
-does not download dependencies. Use the local Linux engine and the default
+databind 3.1.8 and annotations 2.21.
+The tool does not download dependencies. Use the local Linux engine and the default
 Compose project name.
 
 ```powershell

@@ -3,6 +3,7 @@ package io.github.halimdakir.maintenance.tools.oidc;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.proc.BadJOSEException;
 import com.nimbusds.jwt.SignedJWT;
+import com.nimbusds.oauth2.sdk.RefreshTokenGrant;
 import com.nimbusds.openid.connect.sdk.Nonce;
 import com.nimbusds.openid.connect.sdk.token.OIDCTokens;
 import com.nimbusds.openid.connect.sdk.validators.InvalidHashException;
@@ -22,23 +23,44 @@ final class AuthenticatedSession {
             "middle_name", "nickname", "preferred_username", "email", "address", "phone_number", "groups",
             "organization", "profile", "picture", "website", "gender", "birthdate", "locale", "zoneinfo");
 
-    private final Identity identity;
+    private final IdTokens.Binding binding;
     private final OIDCTokens tokens;
     private final Instant accessExpiresAt;
+    private final Instant refreshExpiresAt;
 
-    private AuthenticatedSession(Identity identity, OIDCTokens tokens, Instant requestedAt) {
-        this.identity = identity;
+    private AuthenticatedSession(IdTokens.Binding binding, OIDCTokens tokens, Instant requestedAt, Long refreshSeconds) {
+        this.binding = binding;
         this.tokens = tokens;
         this.accessExpiresAt = requestedAt.plusSeconds(tokens.getAccessToken().getLifetime());
+        this.refreshExpiresAt = refreshSeconds == null ? null : requestedAt.plusSeconds(refreshSeconds);
     }
 
-    static AuthenticatedSession validate(OIDCTokens tokens, Nonce nonce, String jwks, Instant requestedAt)
+    static AuthenticatedSession validate(OIDCTokens tokens, Nonce nonce, String jwks, Instant requestedAt,
+                                         Long refreshSeconds, AuthenticatedSession previous)
             throws ParseException, BadJOSEException, JOSEException, InvalidHashException {
-        return new AuthenticatedSession(IdTokens.verify(tokens, nonce, jwks), tokens, requestedAt);
+        var original = previous == null ? null : previous.binding;
+        if (previous != null) {
+            var old = previous.tokens;
+            if (tokens.getRefreshToken() == null || tokens.getRefreshToken().equals(old.getRefreshToken())
+                    || !old.getAccessToken().getScope().containsAll(tokens.getAccessToken().getScope())) {
+                throw new IllegalArgumentException();
+            }
+        }
+        var binding = original != null && tokens.getIDToken() == null ? original
+                : IdTokens.verify(tokens, nonce, jwks, original);
+        return new AuthenticatedSession(binding, tokens, requestedAt, refreshSeconds);
     }
 
-    Identity identity() { return identity; }
+    Identity identity() { return binding.identity(); }
+    Nonce nonce() { return binding.nonce(); }
     Instant accessExpiresAt() { return accessExpiresAt; }
+
+    RefreshTokenGrant renewalGrant(Instant now) {
+        if (tokens.getRefreshToken() == null || refreshExpiresAt != null && !now.isBefore(refreshExpiresAt)) {
+            throw new IllegalStateException("Sign-in required.");
+        }
+        return new RefreshTokenGrant(tokens.getRefreshToken());
+    }
 
     @Override public String toString() { return "AuthenticatedSession[redacted]"; }
 
@@ -53,7 +75,7 @@ final class AuthenticatedSession {
             String scope = payload.getStringClaim("scope");
             boolean observedRead = scope != null && Arrays.asList(scope.split(" ")).contains(LoginAttempt.READ_SCOPE);
             boolean profile = !Collections.disjoint(payload.getClaims().keySet(), PROFILE_FIELDS)
-                    || !Collections.disjoint(tokens.getIDToken().getJWTClaimsSet().getClaims().keySet(), PROFILE_FIELDS);
+                    || tokens.getIDToken() != null && !Collections.disjoint(tokens.getIDToken().getJWTClaimsSet().getClaims().keySet(), PROFILE_FIELDS);
             observation = "API audience observed (unverified): " + audience
                     + ". Read scope observed (unverified): " + observedRead
                     + ". Selected profile claims present: " + profile + ".";

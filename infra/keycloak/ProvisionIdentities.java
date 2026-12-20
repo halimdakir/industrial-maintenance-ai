@@ -30,15 +30,17 @@ static final List<Fixture> USERS = List.of(
         new Fixture("disabled", false, false));
 
 void main(String[] args) {
-    if (args.length != 1 || !Set.of("check", "apply").contains(args[0])) {
-        throw new IllegalArgumentException("Expected check or apply");
+    if (args.length != 1 || !Set.of("check", "apply", "upgrade").contains(args[0])) {
+        throw new IllegalArgumentException("Expected check, apply or upgrade");
     }
     try (var http = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)
             .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(3)).build()) {
         // A completed installation is verification-only, even if a grant was revoked.
         boolean complete = USERS.stream().allMatch(user -> Files.isRegularFile(receipt(user), LinkOption.NOFOLLOW_LINKS));
         var admin = new Admin(http, args[0].equals("apply") && !complete);
-        provision(admin);
+        boolean migrate = args[0].equals("upgrade");
+        require(!migrate || complete, "migration requires existing fixtures");
+        provision(admin, migrate);
         IO.println("Verified five identities, scope mappings and simulated claims. Writes: " + admin.writes);
     } catch (Exception failure) {
         // HTTP bodies, headers and parser exceptions can contain secrets.
@@ -102,15 +104,42 @@ static final class Admin {
     }
 }
 
-void provision(Admin admin) throws Exception {
+void provision(Admin admin, boolean migrate) throws Exception {
     var realm = admin.get("");
     require(realm.path("realm").asString("").equals(REALM) && realm.required("enabled").asBoolean()
             && !realm.required("registrationAllowed").asBoolean(), "enabled realm and closed registration");
     var clients = admin.get("/clients?clientId=" + CLIENT);
     require(clients.size() == 1, "unique native client");
     String client = "/clients/" + clients.get(0).required("id").asString();
-    verifyClient(admin.get(client));
+    var current = admin.get(client);
+    verifyClient(current, migrate);
+    boolean enabled = realm.required("revokeRefreshToken").asBoolean();
+    require(realm.required("refreshTokenMaxReuse").asInt() == 0, "zero refresh reuse");
+    require(enabled || migrate, "rotation disabled, review before explicit migration");
     configureScopes(admin, client);
+    if (!"-".equals(current.path("attributes").path("post.logout.redirect.uris").asString(""))) {
+        // Preserve the other client settings and disable Keycloak's default login-URI fallback.
+        require(migrate, "lifecycle upgrade required");
+        var attributes = (tools.jackson.databind.node.ObjectNode) current.required("attributes");
+        attributes.put("post.logout.redirect.uris", "-");
+        var request = admin.request(client).header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(JSON.writeValueAsBytes(current))).build();
+        var result = admin.http.send(request, HttpResponse.BodyHandlers.discarding());
+        require(result.statusCode() == 204, "disable logout redirects");
+        admin.writes++;
+        verifyClient(admin.get(client), false);
+    }
+    if (!enabled) {
+        // Only a fully verified installation can opt in. Never replay a realm export.
+        var request = admin.request("").header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString("{\"revokeRefreshToken\":true,\"refreshTokenMaxReuse\":0}")).build();
+        var result = admin.http.send(request, HttpResponse.BodyHandlers.discarding());
+        require(result.statusCode() == 204, "enable rotation");
+        admin.writes++;
+        var updated = admin.get("");
+        require(updated.required("revokeRefreshToken").asBoolean()
+                && updated.required("refreshTokenMaxReuse").asInt() == 0, "rotation readback");
+    }
 }
 
 void configureScopes(Admin admin, String client) throws Exception {
@@ -234,7 +263,7 @@ void detachOthers(Admin admin, String path, Map<String, JsonNode> scopes, String
     }
 }
 
-void verifyClient(JsonNode client) throws IOException {
+void verifyClient(JsonNode client, boolean migrate) throws IOException {
     var seed = JSON.readTree(Files.readAllBytes(Path.of("infra/keycloak/" + REALM + "-realm.json")))
             .required("clients").get(0);
     for (String key : List.of("clientId", "enabled", "protocol", "publicClient", "standardFlowEnabled",
@@ -243,6 +272,8 @@ void verifyClient(JsonNode client) throws IOException {
         require(seed.required(key).equals(client.path(key)), "native client " + key);
     }
     for (String key : seed.required("attributes").propertyNames()) {
+        if (migrate && key.equals("post.logout.redirect.uris")
+                && Set.of("", "+").contains(client.path("attributes").path(key).asString(""))) continue;
         require(seed.path("attributes").get(key).equals(client.path("attributes").path(key)), key);
     }
     var mappers = client.required("protocolMappers");

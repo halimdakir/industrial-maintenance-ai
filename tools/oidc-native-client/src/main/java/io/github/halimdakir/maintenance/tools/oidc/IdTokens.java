@@ -25,7 +25,11 @@ final class IdTokens {
     private static final int CLOCK_SKEW_SECONDS = 30;
     private static final int MAX_AGE_SECONDS = 300;
 
-    static AuthenticatedSession.Identity verify(OIDCTokens tokens, Nonce nonce, String jwks)
+    record Binding(AuthenticatedSession.Identity identity, Nonce nonce, Instant authenticationTime, String party) {
+        @Override public String toString() { return "Binding[redacted]"; }
+    }
+
+    static Binding verify(OIDCTokens tokens, Nonce nonce, String jwks, Binding original)
             throws ParseException, BadJOSEException, JOSEException, InvalidHashException {
         if (nonce == null || !(tokens.getIDToken() instanceof SignedJWT signed)) {
             throw new IllegalArgumentException();
@@ -34,13 +38,15 @@ final class IdTokens {
         var validator = new IDTokenValidator(new Issuer(Provider.ISSUER), LoginAttempt.CLIENT,
                 JWSAlgorithm.RS256, new JWKSet(key));
         validator.setMaxClockSkew(CLOCK_SKEW_SECONDS);
-        var validated = validator.validate(signed, nonce);
+        // A refresh ID token may omit nonce. Its presence still requires the original value.
         var claims = signed.getJWTClaimsSet();
+        boolean requireNonce = original == null || claims.getClaims().containsKey("nonce");
+        var validated = validator.validate(signed, requireNonce ? nonce : null);
         String client = LoginAttempt.CLIENT.getValue();
         String subject = claims.getSubject();
         // This client trusts no additional ID-token audiences.
         if (!List.of(client).equals(claims.getAudience()) || subject == null || subject.isBlank()
-                || !subject.matches("[ -~]{1,255}") || !nonce.equals(validated.getNonce())
+                || !subject.matches("[ -~]{1,255}") || requireNonce && !nonce.equals(validated.getNonce())
                 || claims.getClaims().containsKey("azp") && !client.equals(claims.getClaim("azp"))
                 || claims.getClaims().containsKey("typ") && !"ID".equals(claims.getClaim("typ"))) {
             throw new IllegalArgumentException();
@@ -49,7 +55,16 @@ final class IdTokens {
         if (claims.getClaims().containsKey("at_hash")) {
             AccessTokenValidator.validate(tokens.getAccessToken(), JWSAlgorithm.RS256, validated.getAccessTokenHash());
         }
-        return new AuthenticatedSession.Identity(Provider.ISSUER, subject);
+        var identity = new AuthenticatedSession.Identity(Provider.ISSUER, subject);
+        Instant authenticated = validated.getAuthenticationTime() == null
+                ? null : validated.getAuthenticationTime().toInstant();
+        String party = claims.getStringClaim("azp");
+        if (original == null) return new Binding(identity, nonce, authenticated, party);
+        if (!original.identity().equals(identity) || !java.util.Objects.equals(original.party(), party)
+                || authenticated != null && !authenticated.equals(original.authenticationTime())) {
+            throw new IllegalArgumentException();
+        }
+        return original;
     }
 
     private static RSAKey selectKey(SignedJWT signed, String jwks) throws ParseException {

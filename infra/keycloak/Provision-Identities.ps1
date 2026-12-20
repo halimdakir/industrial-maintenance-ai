@@ -1,5 +1,6 @@
 # Windows PowerShell 5.1. Run from the repository root.
-param([switch]$Check)
+param([switch]$Check, [switch]$UpgradeLifecycle)
+if ($Check -and $UpgradeLifecycle) { throw 'Select one operation.' }
 $ErrorActionPreference = 'Stop'
 $root = (Get-Location).ProviderPath
 if ($root -ne (Split-Path (Split-Path $PSScriptRoot)) -or
@@ -53,7 +54,7 @@ $classpath = foreach ($jar in $jars.Keys) {
 # Create a protected directory before writing any password files.
 $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User
 if (!(Test-Path -LiteralPath $directory)) {
-    if ($Check) { throw 'Missing fixture directory.' }
+    if ($Check -or $UpgradeLifecycle) { throw 'Missing fixture directory.' }
     $acl = [Security.AccessControl.DirectorySecurity]::new()
     $acl.SetAccessRuleProtection($true, $false)
     $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
@@ -74,6 +75,6 @@ foreach ($file in Get-ChildItem -LiteralPath $directory -Force) {
         $true, $true, [Security.Principal.SecurityIdentifier])
     if ($rules.Count -ne 1 -or $rules[0].IdentityReference -ne $owner) { throw 'Unsafe fixture ACL.' }
 }
-$mode = if ($Check) { 'check' } else { 'apply' }
+$mode = if ($Check) { 'check' } elseif ($UpgradeLifecycle) { 'upgrade' } else { 'apply' }
 java --class-path ($classpath -join ';') $source $mode
 if ($LASTEXITCODE) { throw 'Identity provisioning check failed.' }

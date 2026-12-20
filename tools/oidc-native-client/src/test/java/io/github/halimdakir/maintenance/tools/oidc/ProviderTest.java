@@ -23,6 +23,7 @@ class ProviderTest {
               "issuer": "%1$s",
               "authorization_endpoint": "%1$s/protocol/openid-connect/auth",
               "token_endpoint": "%1$s/protocol/openid-connect/token",
+              "end_session_endpoint": "%1$s/protocol/openid-connect/logout",
               "jwks_uri": "%1$s/protocol/openid-connect/certs",
               "response_types_supported": ["code"],
               "subject_types_supported": ["public"],
@@ -46,7 +47,7 @@ class ProviderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"issuer", "authorization_endpoint", "token_endpoint", "jwks_uri",
+    @ValueSource(strings = {"issuer", "authorization_endpoint", "token_endpoint", "jwks_uri", "end_session_endpoint",
             "authorization_response_iss_parameter_supported", "code_challenge_methods_supported",
             "id_token_signing_alg_values_supported"})
     void rejectsMissingFields(String field) {
@@ -54,7 +55,7 @@ class ProviderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/auth", "/token", "/certs"})
+    @ValueSource(strings = {"/auth", "/token", "/certs", "/logout"})
     void rejectsAnUntrustedEndpointEvenWithTheRightIssuer(String suffix) {
         var bad = DOCUMENT.replace("/openid-connect" + suffix, "/openid-connect" + suffix + "?forward=1");
         assertThrows(IllegalArgumentException.class, () -> Provider.parse(bad));

@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 // This development client trusts one local issuer. No endpoint comes from a callback.
-record Provider(URI authorization, URI token, URI jwks) {
+record Provider(URI authorization, URI token, URI jwks, URI logout) {
     static final String ISSUER = "http://127.0.0.1:18080/realms/industrial-maintenance-dev";
     private static final String PREFIX = ISSUER + "/protocol/openid-connect/";
 
@@ -26,6 +26,7 @@ record Provider(URI authorization, URI token, URI jwks) {
         checkEndpoint(authorization, "auth");
         checkEndpoint(token, "token");
         checkEndpoint(jwks, "certs");
+        checkEndpoint(logout, "logout");
     }
 
     static Provider discover() throws IOException, InterruptedException, ParseException {
@@ -95,7 +96,8 @@ record Provider(URI authorization, URI token, URI jwks) {
                 || metadata.getResponseTypes().stream().noneMatch(type -> "code".equals(type.toString()))) {
             throw new IllegalArgumentException("Untrusted or incompatible issuer");
         }
-        return new Provider(metadata.getAuthorizationEndpointURI(), metadata.getTokenEndpointURI(), metadata.getJWKSetURI());
+        return new Provider(metadata.getAuthorizationEndpointURI(), metadata.getTokenEndpointURI(),
+                metadata.getJWKSetURI(), metadata.getEndSessionEndpointURI());
     }
 
     private static void checkEndpoint(URI actual, String suffix) {

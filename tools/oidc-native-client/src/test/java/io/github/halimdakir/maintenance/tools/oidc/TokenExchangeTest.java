@@ -18,6 +18,7 @@ import com.sun.net.httpserver.HttpServer;
 import net.minidev.json.JSONObject;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -34,6 +35,9 @@ import java.time.Instant;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -300,5 +304,134 @@ class TokenExchangeTest {
             throw new InterruptedException("canary");
         }));
         assertEquals("Authorization interrupted", error.getMessage());
+    }
+
+    @Nested
+    class Lifecycle {
+        private AuthenticatedSession initial;
+
+        @BeforeEach void signIn() throws Exception {
+            claims.claim("auth_time", now.minusSeconds(30).getEpochSecond());
+            var json = response().appendField("refresh_token", "first-fixture");
+            initial = exchange(json.toJSONString(), keys);
+        }
+
+        private SessionLifecycle open() {
+            return new SessionLifecycle(grant.provider(), initial);
+        }
+
+        private TokenExchange.Transport reply(JSONObject json) {
+            return request -> {
+                if (request.method().equals("GET")) {
+                    assertEquals(grant.provider().jwks(), request.uri());
+                    return keys;
+                }
+                assertEquals(grant.provider().token(), request.uri());
+                assertEquals("POST", request.method());
+                assertTrue(request.headers().allValues("Authorization").isEmpty());
+                return json.toJSONString();
+            };
+        }
+
+        @Test void accessDeadlineIsExclusiveAndLocalLogoutIsFinal() {
+            var session = open();
+            assertFalse(session.accessExpired(initial.accessExpiresAt().minusNanos(1)));
+            assertTrue(session.accessExpired(initial.accessExpiresAt()));
+            session.close();
+            session.close();
+            assertThrows(IllegalStateException.class, session::summary);
+            assertThrows(IllegalStateException.class, () -> session.renew(r -> fail()));
+        }
+
+        @Test void browserLogoutClearsBeforeNavigationAndHasNoTokenOrReturnUrl() {
+            var session = open();
+            assertEquals(grant.provider().logout() + "?client_id=" + CLIENT, session.beginLogout().toString());
+            assertThrows(IllegalStateException.class, session::summary);
+            assertThrows(IllegalStateException.class, session::beginLogout);
+        }
+
+        @Test void expiresRefreshLocallyAndHandlesAbsentRefresh() throws Exception {
+            var noRefresh = exchange(response().toJSONString(), keys);
+            assertThrows(IllegalStateException.class, () -> noRefresh.renewalGrant(now));
+            var json = response().appendField("refresh_token", "first-fixture").appendField("refresh_expires_in", 60);
+            var limited = exchange(json.toJSONString(), keys);
+            assertThrows(IllegalStateException.class, () -> limited.renewalGrant(now.plusSeconds(90)));
+        }
+
+        @Test void acceptsOmittedNonceThenNoIdTokenAndNeverRestoresScope() throws Exception {
+            claims.claim("nonce", null);
+            var json = response().appendField("refresh_token", "second-fixture").appendField("scope", "openid");
+            try (var session = open()) {
+                session.renew(reply(json));
+                assertTrue(session.summary().contains("Read scope granted: false"));
+                json.remove("id_token");
+                json.put("refresh_token", "third-fixture");
+                session.renew(reply(json));
+                json.put("scope", "openid " + LoginAttempt.READ_SCOPE);
+                json.put("refresh_token", "fourth-fixture");
+                assertThrows(TokenExchange.Failure.class, () -> session.renew(reply(json)));
+                assertThrows(IllegalStateException.class, session::summary);
+            }
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"identity", "nonce", "authentication", "party", "missing", "same", "expired",
+                "invalid grant", "timeout", "interrupt"})
+        void failedRenewalClearsAndRequiresFreshSignIn(String problem) throws Exception {
+            switch (problem) {
+                case "identity" -> claims.subject("another");
+                case "nonce" -> claims.claim("nonce", "different");
+                case "authentication" -> claims.claim("auth_time", now.minusSeconds(20).getEpochSecond());
+                case "party" -> claims.claim("azp", null);
+            }
+            var json = response().appendField("refresh_token", "second-fixture");
+            switch (problem) {
+                case "missing" -> json.remove("refresh_token");
+                case "same" -> json.put("refresh_token", "first-fixture");
+                case "expired" -> json.put("refresh_expires_in", 0);
+            }
+            TokenExchange.Transport transport = switch (problem) {
+                case "invalid grant" -> request -> { throw new Provider.InvalidGrant(); };
+                case "timeout" -> request -> { throw new HttpTimeoutException("canary"); };
+                case "interrupt" -> request -> { throw new InterruptedException("canary"); };
+                default -> reply(json);
+            };
+            var session = open();
+            if (problem.equals("interrupt")) {
+                assertThrows(InterruptedException.class, () -> session.renew(transport));
+            } else {
+                var failure = assertThrows(TokenExchange.Failure.class, () -> session.renew(transport));
+                assertFalse(failure.getMessage().contains("canary"));
+            }
+            assertThrows(IllegalStateException.class, session::summary);
+            assertThrows(IllegalStateException.class, () -> session.renew(r -> fail()));
+        }
+
+        @Test void concurrentRenewalRejectedAndClosePreventsLateInstallation() throws Exception {
+            var started = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            var json = response().appendField("refresh_token", "second-fixture");
+            var session = open();
+            var task = new FutureTask<>(() -> assertThrows(java.util.concurrent.CancellationException.class,
+                    () -> session.renew(request -> {
+                        started.countDown();
+                        try {
+                            release.await(5, TimeUnit.SECONDS);
+                        } catch (InterruptedException ignored) {
+                            // Even a transport that returns a result after cancellation cannot restore the session.
+                        }
+                        return reply(json).send(request);
+                    })));
+            Thread.startVirtualThread(task);
+            try {
+                assertTrue(started.await(3, TimeUnit.SECONDS));
+                assertThrows(IllegalStateException.class, () -> session.renew(r -> fail()));
+                session.close();
+            } finally {
+                release.countDown();
+            }
+            task.get(5, TimeUnit.SECONDS);
+            assertThrows(IllegalStateException.class, session::summary);
+        }
     }
 }

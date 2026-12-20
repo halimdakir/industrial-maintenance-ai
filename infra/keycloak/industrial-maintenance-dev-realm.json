@@ -3,6 +3,8 @@
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
   "clients": [
     {
       "clientId": "maintenance-native-client",
@@ -17,6 +19,7 @@
       "redirectUris": ["http://127.0.0.1/oauth2/callback"],
       "webOrigins": [],
       "attributes": {
+        "post.logout.redirect.uris": "-",
         "pkce.code.challenge.method": "S256",
         "oauth2.device.authorization.grant.enabled": "false",
         "oidc.ciba.grant.enabled": "false",
