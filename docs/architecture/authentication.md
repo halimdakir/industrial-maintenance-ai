@@ -1,10 +1,10 @@
 # Customer sign-in and API authentication
 
-**Approved direction, pending implementation.** [ADR-0004](../decisions/0004-identity-and-tenancy.md) selects one Keycloak realm per environment, a public test client and a Spring Security resource server with its own API audience. The flow and lifecycle controls below are proposed specifications. The [English fixture](../architecture.md#current-ticket-read-path) stays isolated.
+**Partially implemented.** [ADR-0004](../decisions/0004-identity-and-tenancy.md) selects one Keycloak realm per environment, a public test client and a Spring Security resource server with its own API audience. The [native client](../../tools/oidc-native-client/README.md) implements sign-in through ID-token validation, refresh rotation and browser logout against [local Keycloak](../../infra/keycloak/README.md). The API steps in the diagram and application enforcement below remain planned. The [English fixture](../architecture.md#current-ticket-read-path) stays isolated.
 
 ## Sign-in flow
 
-Use OpenID Connect for sign-in and OAuth 2.0 Authorization Code with S256 PKCE for API access. Register the test client's exact callback and logout destinations. Keep separate registrations per application. The public client holds no client secret. The browser only visits configured destinations.
+Use OpenID Connect for sign-in and OAuth 2.0 Authorization Code with S256 PKCE for API access. Register the exact login callback and pin the logout endpoint. The public development client disables post-logout redirects. Keep separate registrations per application. The public client holds no client secret. The browser only visits configured destinations.
 
 ```mermaid
 sequenceDiagram

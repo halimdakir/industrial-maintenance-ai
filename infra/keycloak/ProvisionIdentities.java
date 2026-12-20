@@ -12,12 +12,14 @@ import tools.jackson.databind.json.JsonMapper;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-static final String BASE = "http://127.0.0.1:18080";
+// Keep admin credentials and endpoints paired. No arbitrary host or credential path.
+static final boolean DISPOSABLE = Boolean.getBoolean("maintenance.disposable");
+static final String BASE = DISPOSABLE ? "http://127.0.0.1:18081" : "http://127.0.0.1:18080";
 static final String REALM = "industrial-maintenance-dev";
 static final String CLIENT = "maintenance-native-client";
 static final String ROLE = "status-reader";
 static final String SCOPE = "maintenance.status.read";
-static final Path LOCAL = Path.of(".cache/keycloak-dev");
+static final Path LOCAL = Path.of(DISPOSABLE ? ".cache/keycloak-verify" : ".cache/keycloak-dev");
 static final JsonMapper JSON = JsonMapper.builder().build();
 
 record Fixture(String username, boolean enabled, boolean reader) {}

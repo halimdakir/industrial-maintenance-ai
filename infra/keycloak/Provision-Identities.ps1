@@ -1,5 +1,5 @@
 # Windows PowerShell 5.1. Run from the repository root.
-param([switch]$Check, [switch]$UpgradeLifecycle)
+param([switch]$Check, [switch]$UpgradeLifecycle, [switch]$Disposable)
 if ($Check -and $UpgradeLifecycle) { throw 'Select one operation.' }
 $ErrorActionPreference = 'Stop'
 $root = (Get-Location).ProviderPath
@@ -19,18 +19,20 @@ function Resolve-LocalPath([string]$relative) {
 }
 
 $source = Resolve-LocalPath 'infra/keycloak/ProvisionIdentities.java'
-$directory = Resolve-LocalPath '.cache/keycloak-dev/fixtures'
-$bootstrap = Resolve-LocalPath '.cache/keycloak-dev/bootstrap.conf'
+$instance = if ($Disposable) { 'keycloak-verify' } else { 'keycloak-dev' }
+$port = if ($Disposable) { 18081 } else { 18080 }
+$directory = Resolve-LocalPath ".cache/$instance/fixtures"
+$bootstrap = Resolve-LocalPath ".cache/$instance/bootstrap.conf"
 if (!(Test-Path -LiteralPath $bootstrap -PathType Leaf)) { throw 'Missing bootstrap configuration.' }
-git check-ignore -q -- .cache/keycloak-dev/bootstrap.conf
+git check-ignore -q -- .cache/$instance/bootstrap.conf
 if ($LASTEXITCODE) { throw 'Bootstrap configuration must be ignored.' }
-git check-ignore -q -- .cache/keycloak-dev/fixtures/camille.json
-if ($LASTEXITCODE -or (git ls-files -- .cache/keycloak-dev)) { throw 'Unsafe credential tracking.' }
+git check-ignore -q -- .cache/$instance/fixtures/camille.json
+if ($LASTEXITCODE -or (git ls-files -- .cache/$instance)) { throw 'Unsafe credential tracking.' }
 
 # Do not send the bootstrap credential to an unrelated localhost listener.
-$container = 'industrial-maintenance-ai-keycloak-dev-keycloak-1'
+$container = "industrial-maintenance-ai-$instance-keycloak-1"
 $binding = docker port $container 8080/tcp
-if ($LASTEXITCODE -or @($binding).Count -ne 1 -or $binding -ne '127.0.0.1:18080') {
+if ($LASTEXITCODE -or @($binding).Count -ne 1 -or $binding -ne "127.0.0.1:$port") {
     throw 'Check the local Keycloak service and loopback binding.'
 }
 $state = docker inspect --format '{{.State.Health.Status}} {{.Image}}' $container
@@ -76,5 +78,6 @@ foreach ($file in Get-ChildItem -LiteralPath $directory -Force) {
     if ($rules.Count -ne 1 -or $rules[0].IdentityReference -ne $owner) { throw 'Unsafe fixture ACL.' }
 }
 $mode = if ($Check) { 'check' } elseif ($UpgradeLifecycle) { 'upgrade' } else { 'apply' }
-java --class-path ($classpath -join ';') $source $mode
+$profile = if ($Disposable) { 'true' } else { 'false' }
+java "-Dmaintenance.disposable=$profile" --class-path ($classpath -join ';') $source $mode
 if ($LASTEXITCODE) { throw 'Identity provisioning check failed.' }

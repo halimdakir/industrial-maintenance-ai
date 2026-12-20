@@ -206,6 +206,9 @@ scopes**, open the dedicated scope and inspect the `enterprise-api-audience`
 mapper. It targets access tokens only. The API must still validate tokens and
 authorize each business request.
 
+See [isolated installation verification](verification.md) for a separate
+Compose project that does not use development credentials or storage.
+
 ## Stop and resume
 
 ```powershell
