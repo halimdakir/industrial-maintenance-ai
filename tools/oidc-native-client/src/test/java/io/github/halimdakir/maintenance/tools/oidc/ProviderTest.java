@@ -8,6 +8,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.net.http.HttpTimeoutException;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -43,7 +47,8 @@ class ProviderTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"issuer", "authorization_endpoint", "token_endpoint", "jwks_uri",
-            "authorization_response_iss_parameter_supported", "code_challenge_methods_supported"})
+            "authorization_response_iss_parameter_supported", "code_challenge_methods_supported",
+            "id_token_signing_alg_values_supported"})
     void rejectsMissingFields(String field) {
         assertThrows(Exception.class, () -> Provider.parse(DOCUMENT.replace("\"" + field + "\"", "\"missing\"")));
     }
@@ -58,8 +63,37 @@ class ProviderTest {
     @Test void rejectsIssuerMismatchDowngradeAndMalformedDiscovery() {
         for (String invalid : new String[]{DOCUMENT.replaceFirst("industrial-maintenance-dev", "master"),
                 DOCUMENT.replace("true", "false"), DOCUMENT.replace("true", "\"true\""),
-                DOCUMENT.replace("S256", "plain"), DOCUMENT.replace("\"code\"", "\"token\""), "{"}) {
+                DOCUMENT.replace("RS256", "RS512"), DOCUMENT.replace("S256", "plain"), DOCUMENT.replace("\"code\"", "\"token\""), "{"}) {
             assertThrows(Exception.class, () -> Provider.parse(invalid));
+        }
+    }
+
+    @Test void deadlineIncludesStalledBodyAfterSuccessfulHeaders() throws Exception {
+        var release = new CountDownLatch(1);
+        var started = new CountDownLatch(1);
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, 2);
+                exchange.getResponseBody().write('{');
+                exchange.getResponseBody().flush();
+                started.countDown();
+                release.await(4, TimeUnit.SECONDS);
+                exchange.getResponseBody().write('}');
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        server.start();
+        try {
+            var uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+            var request = Provider.request(uri).timeout(Duration.ofMillis(750)).GET().build();
+            assertThrows(HttpTimeoutException.class, () -> Provider.sendJson(request));
+            assertEquals(0, started.getCount());
+        } finally {
+            release.countDown();
+            server.stop(0);
         }
     }
 

@@ -22,7 +22,8 @@ import java.util.Set;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 final class LoginAttempt {
-    private static final ClientID CLIENT = new ClientID("maintenance-native-client");
+    static final String READ_SCOPE = "maintenance.status.read";
+    static final ClientID CLIENT = new ClientID("maintenance-native-client");
     private final Provider provider;
     private final URI redirect;
     private final State state = new State(32);
@@ -40,7 +41,7 @@ final class LoginAttempt {
 
     URI authorizationUri() {
         return new AuthenticationRequest.Builder(new ResponseType("code"),
-                new Scope("openid", "maintenance.status.read"), CLIENT, redirect)
+                new Scope("openid", READ_SCOPE), CLIENT, redirect)
                 .endpointURI(provider.authorization()).state(state).nonce(nonce)
                 .codeChallenge(verifier, CodeChallengeMethod.S256).build().toURI();
     }
