@@ -1,0 +1,45 @@
+name: industrial-maintenance-ai-keycloak-dev
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
+    command: ["--config-file=/run/secrets/bootstrap.conf", "start-dev", "--import-realm"]
+    environment:
+      KC_DB: dev-file
+      KC_HOSTNAME: http://127.0.0.1:18080
+      KC_HEALTH_ENABLED: "true"
+      KC_LOG_LEVEL: warn
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - data:/opt/keycloak/data
+      - type: bind
+        source: ./industrial-maintenance-dev-realm.json
+        target: /opt/keycloak/data/import/industrial-maintenance-dev-realm.json
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets:
+      - bootstrap.conf
+    healthcheck:
+      # The image has Bash but no curl. Probe the unpublished management port.
+      test:
+        - CMD
+        - /bin/bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/9000
+          printf 'GET /health/ready HTTP/1.0\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          read -r protocol status rest <&3
+          test "$$status" = 200
+      interval: 5s
+      timeout: 3s
+      start_period: 60s
+      retries: 6
+
+volumes:
+  data:
+
+secrets:
+  bootstrap.conf:
+    file: ../../.cache/keycloak-dev/bootstrap.conf

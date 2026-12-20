@@ -6,12 +6,13 @@ The first planned maintenance feature is authenticated status lookup in French. 
 
 ## What works today
 
+- **Local sign-in.** The [Java native client](tools/oidc-native-client/README.md) authenticates synthetic users with [Keycloak](infra/keycloak/README.md), validates ID tokens and exercises refresh rotation and logout.
 - **Classification.** The Python CLI and library return a validated category, priority and summary. The CLI defaults to a fixed simulation. Local inference through Ollama is optional.
 - **Read-only lookup.** A model proposes a ticket ID or skips the lookup. Python checks the full question and the proposed ID before invoking `lookup_ticket` through Model Context Protocol (MCP). The Java API checks access and supplies the status.
 
 For example, `What is the status of ticket T-1042?` can return `Ticket T-1042 is OPEN.` The workflow also accepts `Report the status of T-1042.` A proposal to read the ticket in response to `Close ticket T-1042.` is rejected before dispatch. [Supported question formats](docs/decisions/0003-read-only-ticket-lookup.md#execution-boundary)
 
-The Java API runs on loopback with an explicitly enabled `synthetic` profile. Every request uses the same Java-owned fixture caller. Authenticated users, document retrieval and business writes are planned.
+The Java API runs on loopback with an explicitly enabled `synthetic` profile. Every request uses the same Java-owned fixture caller. Connecting authenticated users to this API, document retrieval and business writes are planned.
 
 ## Getting started
 
