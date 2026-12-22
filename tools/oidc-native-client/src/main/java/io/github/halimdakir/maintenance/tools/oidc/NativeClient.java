@@ -24,8 +24,10 @@ public final class NativeClient {
     private boolean run(String[] args) {
         boolean forceLogin = args.length == 1 && args[0].equals("--reauthenticate");
         boolean interactive = forceLogin || args.length == 1 && args[0].equals("--session");
-        if (args.length != 0 && !interactive) {
-            IO.println("Usage: java -jar oidc-native-client.jar [--session|--reauthenticate]");
+        boolean omitScope = args.length == 1 && args[0].equals("--check-api-without-scope");
+        boolean checkApi = omitScope || args.length == 1 && args[0].equals("--check-api");
+        if (args.length != 0 && !interactive && !checkApi) {
+            IO.println("Usage: java -jar oidc-native-client.jar [--session|--reauthenticate|--check-api|--check-api-without-scope]");
             return false;
         }
         try {
@@ -35,6 +37,7 @@ public final class NativeClient {
                 return false;
             }
             Thread.startVirtualThread(this::readCommands);
+            if (checkApi) return checkStatusAccess(provider, omitScope);
             try (var session = signIn(provider, forceLogin)) {
                 if (session == null) return false;
                 IO.println(session.summary());
@@ -54,6 +57,23 @@ public final class NativeClient {
             IO.println("OIDC operation failed. Check local Keycloak, browser and loopback access.");
         }
         return false;
+    }
+
+    private boolean checkStatusAccess(Provider provider, boolean omitScope) throws Exception {
+        var result = authorize(provider, omitScope ? Prompt.LOGIN_WITHOUT_SCOPE : Prompt.LOGIN);
+        if (!(result instanceof LoginAttempt.Grant grant)) {
+            IO.println("Authorization unsuccessful. No API call made.");
+            return false;
+        }
+        var credentials = TokenExchange.exchange(grant);
+        IO.println(credentials.summary());
+        if (omitScope && credentials.readGranted()) {
+            IO.println("Unexpected read grant. No API call made.");
+            return false;
+        }
+        var response = Provider.send(credentials.statusRequest(Instant.now()));
+        IO.println("Status-read check returned HTTP " + response.statusCode() + ".");
+        return response.statusCode() == (credentials.readGranted() ? 204 : 403) && response.body().isEmpty();
     }
 
     private SessionLifecycle signIn(Provider provider, boolean forceLogin) throws Exception {
@@ -102,15 +122,15 @@ public final class NativeClient {
         }
     }
 
-    private enum Prompt { DEFAULT, LOGIN, NONE }
+    private enum Prompt { DEFAULT, LOGIN, LOGIN_WITHOUT_SCOPE, NONE }
 
     private LoginAttempt.Result authorize(Provider provider, Prompt prompt) throws Exception {
         try (var callback = new CallbackServer(provider)) {
             waiting.set(callback);
-            URI uri = callback.authorizationUri();
+            URI uri = callback.authorizationUri(prompt != Prompt.LOGIN_WITHOUT_SCOPE);
             Desktop.getDesktop().browse(switch (prompt) {
                 case DEFAULT -> uri;
-                case LOGIN -> URI.create(uri + "&prompt=login");
+                case LOGIN, LOGIN_WITHOUT_SCOPE -> URI.create(uri + "&prompt=login");
                 case NONE -> URI.create(uri + "&prompt=none");
             });
             IO.println("Continue in your browser. Press Enter to cancel. Timeout: 3 minutes.");

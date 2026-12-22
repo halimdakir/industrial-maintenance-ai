@@ -8,6 +8,8 @@ import com.nimbusds.openid.connect.sdk.Nonce;
 import com.nimbusds.openid.connect.sdk.token.OIDCTokens;
 import com.nimbusds.openid.connect.sdk.validators.InvalidHashException;
 
+import java.net.URI;
+import java.net.http.HttpRequest;
 import java.text.ParseException;
 import java.time.Instant;
 import java.util.Arrays;
@@ -55,6 +57,17 @@ final class AuthenticatedSession {
     Nonce nonce() { return binding.nonce(); }
     Instant accessExpiresAt() { return accessExpiresAt; }
 
+    boolean readGranted() {
+        return tokens.getAccessToken().getScope().contains(LoginAttempt.READ_SCOPE);
+    }
+
+    HttpRequest statusRequest(Instant now) {
+        if (!now.isBefore(accessExpiresAt)) throw new IllegalStateException("Access token expired.");
+        var target = URI.create("http://127.0.0.1:18081/internal/status-read-check");
+        return Provider.request(target).header("Authorization", tokens.getAccessToken().toAuthorizationHeader())
+                .GET().build();
+    }
+
     RefreshTokenGrant renewalGrant(Instant now) {
         if (tokens.getRefreshToken() == null || refreshExpiresAt != null && !now.isBefore(refreshExpiresAt)) {
             throw new IllegalStateException("Sign-in required.");
@@ -66,10 +79,10 @@ final class AuthenticatedSession {
 
     String summary() {
         var access = tokens.getAccessToken();
-        boolean read = access.getScope().contains(LoginAttempt.READ_SCOPE);
+        boolean read = readGranted();
         String observation;
         try {
-            // Diagnostics only. The future resource server must independently validate this token.
+            // Diagnostics only. The resource server validates this token independently.
             var payload = SignedJWT.parse(access.getValue()).getJWTClaimsSet();
             boolean audience = payload.getAudience().contains("enterprise-api");
             String scope = payload.getStringClaim("scope");

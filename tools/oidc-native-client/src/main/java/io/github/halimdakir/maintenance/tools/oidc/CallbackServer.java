@@ -41,6 +41,10 @@ final class CallbackServer implements AutoCloseable {
         return attempt.authorizationUri();
     }
 
+    URI authorizationUri(boolean requestRead) {
+        return attempt.authorizationUri(requestRead);
+    }
+
     LoginAttempt.Result await(Duration timeout) throws InterruptedException, TimeoutException {
         try {
             return result.get(timeout.toMillis(), TimeUnit.MILLISECONDS);

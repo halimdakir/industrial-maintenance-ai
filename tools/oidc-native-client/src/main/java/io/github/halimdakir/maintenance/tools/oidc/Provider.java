@@ -45,15 +45,14 @@ record Provider(URI authorization, URI token, URI jwks, URI logout) {
         return HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(8)).header("Accept", "application/json");
     }
 
-    static String sendJson(HttpRequest request) throws IOException, InterruptedException {
+    static HttpResponse<String> send(HttpRequest request) throws IOException, InterruptedException {
         try (var http = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)
                 .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(3)).build()) {
             // On JDK 25 the request timeout alone can leave a partial response body waiting.
             var pending = http.sendAsync(request, HttpResponse.BodyHandlers.limiting(
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8), 128 * 1024));
-            HttpResponse<String> response;
             try {
-                response = pending.get(request.timeout().orElseThrow().toMillis(), TimeUnit.MILLISECONDS);
+                return pending.get(request.timeout().orElseThrow().toMillis(), TimeUnit.MILLISECONDS);
             } catch (TimeoutException deadline) {
                 pending.cancel(true);
                 throw new java.net.http.HttpTimeoutException("OIDC response timed out");
@@ -64,22 +63,26 @@ record Provider(URI authorization, URI token, URI jwks, URI logout) {
                 if (failed.getCause() instanceof java.net.http.HttpTimeoutException timeout) throw timeout;
                 throw new IOException("OIDC request failed");
             }
-            String type = response.headers().firstValue("Content-Type").orElse("").split(";", 2)[0];
-            if (!type.trim().equalsIgnoreCase("application/json")) throw new IOException("Expected JSON");
-            if (response.statusCode() == 400 && request.uri().toString().equals(PREFIX + "token")) {
-                try {
-                    if ("invalid_grant".equals(JSONObjectUtils.parse(response.body()).get("error"))) {
-                        throw new InvalidGrant();
-                    }
-                } catch (ParseException malformed) {
-                    throw new IOException("Malformed token error");
-                }
-            }
-            if (response.statusCode() != 200) {
-                throw new IOException("Unexpected OIDC response");
-            }
-            return response.body();
         }
+    }
+
+    static String sendJson(HttpRequest request) throws IOException, InterruptedException {
+        var response = send(request);
+        String type = response.headers().firstValue("Content-Type").orElse("").split(";", 2)[0];
+        if (!type.trim().equalsIgnoreCase("application/json")) throw new IOException("Expected JSON");
+        if (response.statusCode() == 400 && request.uri().toString().equals(PREFIX + "token")) {
+            try {
+                if ("invalid_grant".equals(JSONObjectUtils.parse(response.body()).get("error"))) {
+                    throw new InvalidGrant();
+                }
+            } catch (ParseException malformed) {
+                throw new IOException("Malformed token error");
+            }
+        }
+        if (response.statusCode() != 200) {
+            throw new IOException("Unexpected OIDC response");
+        }
+        return response.body();
     }
 
     static final class InvalidGrant extends IOException {}
