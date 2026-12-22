@@ -2,8 +2,8 @@
 
 This standalone Java 25 desktop tool authenticates a synthetic user with
 [local Keycloak](../../infra/keycloak/README.md). It exchanges an authorization
-code, validates the ID token and prints a redacted summary. It never calls the
-maintenance API.
+code, validates the ID token and prints a redacted summary. Only the two
+explicit API checks below send an access token to the enterprise API.
 
 ## Build and run
 
@@ -43,6 +43,35 @@ The browser necessarily processes the authorization URL and callback query.
 The response requests no storage or referrer and replaces the current history
 entry where scripts are enabled. This cannot clear prior browser or OS records.
 Exiting this tool leaves the browser's Keycloak session in place.
+
+## Optional API check
+
+Use only a trusted workstation. Local HTTP cannot authenticate the service
+listening on a port. Confirm that your own enterprise API started on
+`127.0.0.1:18081` under the `resource-server` profile before running these
+commands. Stop if that port is occupied by another process.
+
+```powershell
+java -jar tools/oidc-native-client/target/oidc-native-client.jar --check-api
+java -jar tools/oidc-native-client/target/oidc-native-client.jar --check-api-without-scope
+```
+
+Both modes request fresh login. After ID-token validation the client makes
+a single GET to `/internal/status-read-check` with the access token in the
+Authorization header. It uses no proxy and follows no redirects. It prints
+the status code and discards the response body. Default sign-in and session
+mode never send credentials to this endpoint.
+
+| Synthetic identity | Option | Expected HTTP |
+|---|---|---|
+| `camille` | `--check-api` | 204 |
+| `camille` | `--check-api-without-scope` | 403 |
+| `intake-agent` | `--check-api` | 403 |
+
+Compare both the granted scope and the status with the table. The process
+checks consistency with the grant. It cannot determine which account you
+intended to use. The probe returns no customer data and makes no decision
+about access to any specific request.
 
 ## Interactive session
 

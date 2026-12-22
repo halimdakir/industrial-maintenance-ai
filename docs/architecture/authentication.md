@@ -1,6 +1,8 @@
 # Customer sign-in and API authentication
 
-**Partially implemented.** [ADR-0004](../decisions/0004-identity-and-tenancy.md) selects one Keycloak realm per environment, a public test client and a Spring Security resource server with its own API audience. The [native client](../../tools/oidc-native-client/README.md) implements sign-in through ID-token validation, refresh rotation and browser logout against [local Keycloak](../../infra/keycloak/README.md). The API steps in the diagram and application enforcement below remain planned. The [English fixture](../architecture.md#current-ticket-read-path) stays isolated.
+**Partially implemented.** [ADR-0004](../decisions/0004-identity-and-tenancy.md) selects one Keycloak realm per environment, a public test client and a Spring Security resource server with its own API audience. The [native client](../../tools/oidc-native-client/README.md) implements sign-in, ID-token validation, refresh rotation and browser logout against [local Keycloak](../../infra/keycloak/README.md).
+
+The [local API probe](../../services/enterprise-api/README.md) validates an RS256 access token for `enterprise-api`, checks the Keycloak payload type `Bearer` and authorized party `maintenance-native-client`, and maps the verified issuer and subject. It requires the exact `maintenance.status.read` scope. The 30-second clock tolerance applies to issue, expiry and optional not-before times. Resolving the current business principal and checking resource grants remain planned. The [English fixture](../architecture.md#current-ticket-read-path) stays isolated.
 
 ## Sign-in flow
 
@@ -25,8 +27,8 @@ sequenceDiagram
     K-->>C: ID token and API access token
     C->>C: Validate ID token and nonce
     C->>J: Present API access token
-    J->>J: Validate token and current authority
-    J-->>C: Permitted result or safe failure
+    J->>J: Validate access token and check operation scope
+    J-->>C: Empty success or safe failure
 ```
 
 1. Bind fresh random state, nonce and verifier to one sign-in attempt. Send the challenge derived from the verifier using S256. Keep the verifier local until exchange. Request only the required scopes.

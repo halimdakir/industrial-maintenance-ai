@@ -1,6 +1,6 @@
 # Industrial Maintenance AI | Architecture
 
-**Updated:** 2026-12-17
+**Updated:** 2026-12-22
 
 The [approved pilot](requirements/business-vision-and-scope.md) covers breakdowns for independent industrial customers. The current software demonstrates classification and read-only lookup on synthetic English IT tickets.
 
@@ -14,7 +14,7 @@ The [product overview](../README.md) includes setup, usage and the target archit
 | Approved pilot design | [ADR-0004](decisions/0004-identity-and-tenancy.md) defines identity and tenant boundaries. The [conceptual model](architecture/identity-and-tenancy.md) describes memberships, assignments and publication recipients. |
 | Proposed architecture | Deployment topology, delegated credentials, physical database design, workflow framework and browser session handling remain open. |
 | Accepted ticket workflow ADRs | [Offline classification](decisions/0002-offline-ticket-classification.md) · [Read-only ticket lookup](decisions/0003-read-only-ticket-lookup.md) · [Classification CLI and local inference](decisions/0009-classification-cli-and-local-inference.md) · [Python service package layout](decisions/0010-python-service-package-layout.md) · [Java ticket API](decisions/0011-enterprise-ticket-api.md) |
-| Implemented functionality | Python classifies tickets and orchestrates a single read-only lookup. The Java API serves a fixed synthetic caller on IPv4 loopback. Authenticated service integration is planned. |
+| Implemented functionality | Python classifies tickets and orchestrates a single read-only lookup for a fixed synthetic caller. A separate [Spring Security profile](../services/enterprise-api/README.md) verifies Keycloak access tokens and checks one operation scope. It has no access to the ticket fixture. |
 
 ### French identity and access design
 

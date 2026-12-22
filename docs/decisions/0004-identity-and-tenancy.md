@@ -1,7 +1,7 @@
 # ADR-0004 — Identity and customer tenancy
 
 - **Date:** 2026-12-17
-- **Status:** Accepted for the pilot. Implementation is pending.
+- **Status:** Accepted for the pilot. [Local sign-in and operation scope checks](../architecture/authentication.md) are implemented. Business authorization and tenant persistence are pending.
 - **Basis:** The project owner approved the identity architecture and pilot access policies under [ADR-0001](0001-maintenance-boundaries.md) and [operating decisions D2, D5 and D6](../requirements/business-vision-and-scope.md#2-operating-decisions).
 
 ## Context
