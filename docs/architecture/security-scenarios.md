@@ -60,6 +60,21 @@ Keep unrelated preconditions fixed. Reset between variants. Capture status, resp
 | D3 | Pause technician one's visit-two submission before the assignment lock. In a second session commit reassignment to technician two. Resume the first session and recheck under lock. | Reject technician one's stale submission. R1 and its author remain unchanged. No visit-two report or partial effects. Technician two retains the assignment. |
 | D4 | Race a membership end against grant activation on the same parent. Repeat in reverse order. | Neither order leaves active dependent access after departure. No partial approval. |
 
+## Hybrid revocation checks
+
+These future checks use the [proposed pilot targets](authentication.md#revocation-targets). Start two Java instances sharing PostgreSQL. Give Camille two independent sessions S1 and S2, each initially able to read A's DI-1042 on both instances. In these checks only, designate Alex as a contact before 09:58 and include him among revision 1's original recipients. Confirm his read succeeds before changing Camille's access. Start at the fixture time with verified active state. Advance a controlled clock for each variant. Keep credentials otherwise valid. Isolate suspension from session termination when testing 403. For timing tests, confirm both instances can read before each change and probe both at the stated deadlines.
+
+| ID | Action | Expected evidence |
+|---|---|---|
+| R1 | Commit a local suspension while Keycloak is unavailable. Repeat the read on both instances. Separately revoke only the request relationship. | From the first post-commit snapshot, suspension yields 403 before case lookup. Relationship loss alone yields concealed 404. No stale disclosure. Verify the audit and pending termination separately. |
+| R2 | After reviewed reactivation, try an earlier access token and a newly issued token tied to the old authentication. Test missing proof and authentication exactly at the cutoff. Then authenticate again strictly after the cutoff with current grants. | Reject all stale or ambiguous credentials. Only the fresh sign-in succeeds. No automatic grant restoration. |
+| R3 | End S1 in Keycloak. Trace Keycloak's POST of the signed logout token to the client's registered Java receiver. Replay delivery, restart one instance and retry both sessions. Repeat from a fresh fixture with a subject-only event. Deliver it after a new sign-in. | Both instances deny S1 with 401 within 5 seconds of logout. S2 survives a session-only event. Subject-only logout covers both affected sessions. One durable effect per event. Other readers and later sign-ins still work. |
+| R4 | Vary signature, issuer, recipient, time, event, nonce and session binding independently. Swap access and logout tokens. Interrupt the revocation commit and retry delivery. | Invalid inputs cannot change state or authorize a read. No success acknowledgement on failed commit. A valid retry commits once. |
+| R5 | Time a normal provider suspension. Then drop each type of notification separately just after confirmation. Run reconciliation at 30 seconds. Repeat with reconciliation unavailable at 60 seconds. | Normal suspension blocks both instances within 5 seconds. Successful reconciliation enforces 403 for suspension or 401 for session logout. Unconfirmed state at 60 seconds yields 503 with no case query. Known blocks remain effective. |
+| R6 | Make the local revocation store unavailable immediately after a successful read. Keep signing keys cached. Restore storage with a committed block. | Both instances return 503 immediately during the failure. Neither uses the previous allow decision. The next read honors the block. |
+
+Record provider action, receipt, commit and first denial times per instance. Fail any read that starts its snapshot at or after the applicable deadline and still discloses data using a revoked right. Test earlier snapshots separately below. Verify timing against live Keycloak separately from the controlled clock. Never store raw events or credentials.
+
 ## Revocation experiment
 
 Use the A1 fixture, two PostgreSQL sessions and explicit synchronization points. Avoid timing sleeps.

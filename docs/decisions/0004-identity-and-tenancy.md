@@ -21,6 +21,14 @@ Each customer organization is a tenant. Java verifies one [operating context](..
 
 Java owns business permissions and transactions in a shared PostgreSQL schema with versioned migrations. A read begun after revocation commits must respect the change even with an unexpired token. Keep the French lookup independent of AI. Future Python and MCP calls require verified, scoped delegation and a fresh Java decision. A model proposal, workload identity or supplier signature cannot grant employee access.
 
+### Hybrid revocation
+
+**Accepted by the project owner on 2026-12-23. Enforcement is planned.** Retain short-lived access tokens, refresh rotation and local JWT verification with cached public keys. A signature attests to issuance. A fresh key download cannot establish whether a person is still employed or a session has ended.
+
+Java must enforce committed account blocks and current permissions in business PostgreSQL. Reactivation requires independent review and fresh authentication. Ended sessions will be denied separately using verified Keycloak logout notifications and shared revocation records. Keep session, identity and customer grant changes distinct.
+
+This avoids a remote introspection call on every read. It adds shared state and a delay for changes originating in Keycloak. Bound that delay with reconciliation and fail closed on stale evidence. See [propagation and session controls](../architecture/authentication.md#suspension-propagation) for the pilot targets and residual risks.
+
 ### Concurrent revocation
 
 The project owner approved a [single statement snapshot](../architecture/tenant-data.md#read-and-revocation-ordering) for ordinary customer status reads. Evaluate authorization and the returned publication together. A revocation committed before the snapshot takes effect for that read. A read authorized before the commit may finish from its snapshot. This keeps ordinary reads from having to lock every grant until delivery.
