@@ -12,7 +12,7 @@ The first planned maintenance feature is authenticated status lookup in French. 
 
 For example, `What is the status of ticket T-1042?` can return `Ticket T-1042 is OPEN.` The workflow also accepts `Report the status of T-1042.` A proposal to read the ticket in response to `Close ticket T-1042.` is rejected before dispatch. [Supported question formats](docs/decisions/0003-read-only-ticket-lookup.md#execution-boundary)
 
-The Java API runs on loopback with an explicitly enabled `synthetic` profile. Every request uses the same Java-owned fixture caller. Connecting authenticated users to this API, document retrieval and business writes are planned.
+The [Java API](services/enterprise-api/README.md) has two mutually exclusive loopback profiles. The English ticket workflow uses a fixed caller under `synthetic`. The `resource-server` profile checks a Keycloak access token and the status-read scope without reading a maintenance request.
 
 ## Getting started
 

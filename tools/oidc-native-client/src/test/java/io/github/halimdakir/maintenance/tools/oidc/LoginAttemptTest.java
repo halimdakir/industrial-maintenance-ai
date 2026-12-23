@@ -36,6 +36,13 @@ class LoginAttemptTest {
         return new LoginAttempt(ProviderTest.provider(), REDIRECT);
     }
 
+    @Test void apiCheckCanOmitOnlyTheReadScope() throws Exception {
+        var parameters = parameters(attempt().authorizationUri(false));
+        assertEquals("openid", parameters.get("scope"));
+        assertEquals("S256", parameters.get("code_challenge_method"));
+        assertTrue(parameters.keySet().containsAll(Set.of("state", "nonce", "code_challenge")));
+    }
+
     @Test void nimbusMatchesRfc7636AppendixB() {
         var verifier = new CodeVerifier("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
         assertEquals("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",

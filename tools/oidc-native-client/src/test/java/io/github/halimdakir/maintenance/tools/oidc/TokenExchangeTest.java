@@ -96,6 +96,18 @@ class TokenExchangeTest {
         assertNull(error.getCause());
     }
 
+    @Test void statusProbeUsesOnlyTheAccessTokenAtTheFixedDestination() throws Exception {
+        var session = exchange(response().toJSONString(), keys);
+        var request = session.statusRequest(now);
+        assertEquals("GET", request.method());
+        assertEquals(URI.create("http://127.0.0.1:18081/internal/status-read-check"), request.uri());
+        assertTrue(request.bodyPublisher().isEmpty());
+        assertTrue(request.headers().allValues("Authorization").equals(List.of("Bearer " + ACCESS)));
+        assertFalse(request.toString().contains(ACCESS));
+        assertTrue(session.readGranted());
+        assertThrows(IllegalStateException.class, () -> session.statusRequest(session.accessExpiresAt()));
+    }
+
     @Test void sendsExactlyOnePublicClientFormThenFetchesOnlyPinnedKeys() throws Exception {
         var received = new AtomicReference<String>();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

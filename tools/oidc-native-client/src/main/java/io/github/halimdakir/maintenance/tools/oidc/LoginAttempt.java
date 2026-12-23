@@ -40,8 +40,12 @@ final class LoginAttempt {
     }
 
     URI authorizationUri() {
+        return authorizationUri(true);
+    }
+
+    URI authorizationUri(boolean requestRead) {
         return new AuthenticationRequest.Builder(new ResponseType("code"),
-                new Scope("openid", READ_SCOPE), CLIENT, redirect)
+                requestRead ? new Scope("openid", READ_SCOPE) : new Scope("openid"), CLIENT, redirect)
                 .endpointURI(provider.authorization()).state(state).nonce(nonce)
                 .codeChallenge(verifier, CodeChallengeMethod.S256).build().toURI();
     }

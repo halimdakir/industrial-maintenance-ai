@@ -1,0 +1,3 @@
+# Keep the embedded API build descriptor and configuration byte-identical across checkouts.
+/services/enterprise-api/pom.xml text eol=lf
+/services/enterprise-api/src/main/resources/application*.properties text eol=lf

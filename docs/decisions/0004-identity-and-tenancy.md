@@ -1,7 +1,7 @@
 # ADR-0004 — Identity and customer tenancy
 
 - **Date:** 2026-12-17
-- **Status:** Accepted for the pilot. Implementation is pending.
+- **Status:** Accepted for the pilot. [Local sign-in and operation scope checks](../architecture/authentication.md) are implemented. Business authorization and tenant persistence are pending.
 - **Basis:** The project owner approved the identity architecture and pilot access policies under [ADR-0001](0001-maintenance-boundaries.md) and [operating decisions D2, D5 and D6](../requirements/business-vision-and-scope.md#2-operating-decisions).
 
 ## Context
@@ -20,6 +20,14 @@ Each customer organization is a tenant. Java verifies one [operating context](..
 - A publication records its intended recipients. A new designation gives no automatic access to earlier revisions. Apply current authority again before every disclosure, including retries.
 
 Java owns business permissions and transactions in a shared PostgreSQL schema with versioned migrations. A read begun after revocation commits must respect the change even with an unexpired token. Keep the French lookup independent of AI. Future Python and MCP calls require verified, scoped delegation and a fresh Java decision. A model proposal, workload identity or supplier signature cannot grant employee access.
+
+### Hybrid revocation
+
+**Accepted by the project owner on 2026-12-23. Enforcement is planned.** Retain short-lived access tokens, refresh rotation and local JWT verification with cached public keys. A signature attests to issuance. A fresh key download cannot establish whether a person is still employed or a session has ended.
+
+Java must enforce committed account blocks and current permissions in business PostgreSQL. Reactivation requires independent review and fresh authentication. Ended sessions will be denied separately using verified Keycloak logout notifications and shared revocation records. Keep session, identity and customer grant changes distinct.
+
+This avoids a remote introspection call on every read. It adds shared state and a delay for changes originating in Keycloak. Bound that delay with reconciliation and fail closed on stale evidence. See [propagation and session controls](../architecture/authentication.md#suspension-propagation) for the pilot targets and residual risks.
 
 ### Concurrent revocation
 
