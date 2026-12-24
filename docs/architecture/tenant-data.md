@@ -2,6 +2,40 @@
 
 **Approved direction.** [ADR-0004](../decisions/0004-identity-and-tenancy.md) places business authorization in Java with shared-schema PostgreSQL and versioned migrations. The [French status read](authentication.md#french-status-api) follows the approved concurrency rules below. The physical constraints and indexes remain proposals. No tables or migrations exist for this workflow yet.
 
+## Logical model
+
+Approved relationships for the customer read. The diagrams omit audit and decision evidence. They describe design intent pending migrations. Customer keys scope both sides of each tenant relationship, including references between recipients, revisions and request relationships.
+
+```mermaid
+erDiagram
+    PRINCIPAL ||--o{ IDENTITY_BINDING : authenticates
+    PRINCIPAL ||--o{ MEMBERSHIP : holds
+    CUSTOMER ||--o{ MEMBERSHIP : admits
+    CUSTOMER ||--o{ SITE : operates
+    SITE ||--o{ INSTALLATION : hosts
+    MACHINE ||--o{ INSTALLATION : occupies
+    MEMBERSHIP ||--o{ SITE_GRANT : receives
+    SITE ||--o{ SITE_GRANT : scopes
+    MEMBERSHIP ||--o{ MACHINE_GRANT : receives
+    INSTALLATION ||--o{ MACHINE_GRANT : scopes
+```
+
+Check physical placement periods across **all** customers for the same machine. Adjacent periods may share a boundary. A transfer preserves the former placement and cannot carry its grants to the next installation. No overlap exception is currently approved.
+
+```mermaid
+erDiagram
+    INSTALLATION ||--o{ SERVICE_REQUEST : concerns
+    MEMBERSHIP ||--o{ REQUEST_RELATIONSHIP : holds
+    SERVICE_REQUEST ||--o{ REQUEST_RELATIONSHIP : identifies
+    REQUEST_RELATIONSHIP ||--o{ RESTRICTED_GRANT : qualifies
+    PRINCIPAL ||--o{ RESTRICTED_GRANT : approves
+    SERVICE_REQUEST ||--o{ PUBLICATION : has
+    PUBLICATION ||--o{ RECIPIENT : addresses
+    REQUEST_RELATIONSHIP ||--o{ RECIPIENT : identifies
+```
+
+The [approved persistence decisions](../decisions/0004-identity-and-tenancy.md#business-persistence) do not settle onboarding evidence, classification criteria, emergency delegates, review deadlines or retention periods. Keep those [business decisions](../requirements/authorization-matrix.md#decisions-still-needed) open.
+
 ## Relationships to enforce
 
 Use stable internal IDs. Make customer identifiers mandatory on tenant records. Reference tenant-owned parents by a unique pair of customer and local ID, including when a local ID is globally unique. A reference supplied by the caller selects a candidate within the verified customer only.
@@ -37,7 +71,7 @@ Only ordinary status reads may finish using a pre-revocation snapshot. Each retr
 Sensitive writes, approvals and permission changes require stronger coordination. Lock the relevant authority and resource records in a consistent order, recheck current permissions and expected versions after waiting, and commit the change with its audit record. Never rely on an earlier status snapshot to authorize a write.
 
 - **Revoke or reassign.** In one Java transaction lock the affected membership or assignment and dependent scope in a consistent order, recheck the actor, end affected grants and recipient eligibility, and append the audit decision. Avoid closing unrelated memberships. Grant creation must coordinate on the same parent and recheck after waiting.
-- **Restrict a case.** A new classification adds a condition to every read. An otherwise current recipient may qualify again with a new case grant. Actual revocation of the recipient relationship or its required grants ends historical eligibility under the [proposed policy](identity-and-tenancy.md#corrections-and-changes-in-access).
+- **Restrict a case.** A new classification adds a condition to every read. An otherwise current recipient may qualify again with a new case grant. Actual revocation of the recipient relationship or its required grants ends historical eligibility under the [approved restoration rule](identity-and-tenancy.md#corrections-and-changes-in-access).
 - **Publish or correct.** Coordinate on the request and affected authority records. Validate the author, recipients and expected revision. For withdrawal verify the mandate of the assigned support lead and invalidate the affected recipient projections without falling back to an older revision. Commit the new revision, recipient list, supersession or withdrawal and audit record together. Roll back the entire change on a conflict. An obsolete draft must not overwrite a newer decision.
 - **Submit a report.** Recheck the assignment under the same coordination used for reassignment. If replacement commits first, refuse the former technician's submission without a partial write. Preserve earlier reports.
 - **Notify.** Perform network delivery outside database transactions. Recheck access and revision at dispatch and retry. Record each attempt separately. A timeout leaves the delivery outcome unknown. A revocation racing an external send remains a risk.

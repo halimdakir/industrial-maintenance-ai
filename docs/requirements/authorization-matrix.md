@@ -71,7 +71,7 @@ flowchart TD
 
 ## Grant ownership and lifecycle
 
-**Approved constraints.** Membership administration stays within delegated customer boundaries. Provider access requires explicit assignment. Customer maintenance management and the provider service manager coordinate classification. A restricted grant requires authorized approval and the beneficiary cannot approve it in any capacity.
+**Approved constraints.** Membership administration stays within delegated customer boundaries. Provider access requires explicit assignment. Customer maintenance management and the provider service manager coordinate classification. A restricted grant requires an authorized customer maintenance manager independent of both applicant and beneficiary, including across linked accounts. [ADR-0004](../decisions/0004-identity-and-tenancy.md#business-persistence) confirms this approver role. Other mandates and review deadlines remain open.
 
 **Proposed ownership.** The approving authority below also reviews, suspends and revokes within its own scope. The initiator can request early removal. A beneficiary cannot approve their own access. Applying this last restriction beyond restricted grants is a proposed safeguard.
 

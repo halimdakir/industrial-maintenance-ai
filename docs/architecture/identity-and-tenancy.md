@@ -51,7 +51,9 @@ For an authorized reader, select the latest eligible revision addressed to them.
 
 ### Corrections and changes in access
 
-**Proposed policy for review.** Keep a history of each publication, recipient relationship, author, decision, time, correction and delivery attempt. Evaluate the latest eligible revision in publication order for that recipient. Never infer eligibility from delivery, a current email address or membership alone.
+**Approved restoration rule.** After actual revocation, require new eligibility for a new revision. Restoring a grant cannot reopen an earlier recipient link. See [ADR-0004](../decisions/0004-identity-and-tenancy.md#business-persistence).
+
+**Other lifecycle details proposed for review.** Keep a history of each publication, recipient relationship, author, decision, time, correction and delivery attempt. Evaluate the latest eligible revision in publication order for that recipient. Never infer eligibility from delivery, a current email address or membership alone.
 
 | Change | Effect on visibility |
 |---|---|

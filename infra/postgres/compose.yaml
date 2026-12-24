@@ -1,0 +1,35 @@
+name: industrial-maintenance-ai-postgres-dev
+
+services:
+  postgres:
+    image: postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    environment:
+      POSTGRES_USER: maintenance_bootstrap
+      POSTGRES_DB: maintenance
+      POSTGRES_PASSWORD_FILE: /run/secrets/bootstrap-password
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --auth-local=scram-sha-256"
+    secrets:
+      - bootstrap-password
+    ports:
+      - "127.0.0.1:15432:5432"
+    volumes:
+      - data:/var/lib/postgresql
+      - type: bind
+        source: ./01-bootstrap.sql
+        target: /docker-entrypoint-initdb.d/01-bootstrap.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "maintenance_bootstrap", "-d", "maintenance"]
+      interval: 5s
+      timeout: 3s
+      start_period: 30s
+      retries: 5
+
+volumes:
+  data:
+
+secrets:
+  bootstrap-password:
+    file: ../../.cache/business-postgres/bootstrap-password

@@ -21,6 +21,20 @@ Each customer organization is a tenant. Java verifies one [operating context](..
 
 Java owns business permissions and transactions in a shared PostgreSQL schema with versioned migrations. A read begun after revocation commits must respect the change even with an unexpired token. Keep the French lookup independent of AI. Future Python and MCP calls require verified, scoped delegation and a fresh Java decision. A model proposal, workload identity or supplier signature cannot grant employee access.
 
+### Business persistence
+
+**Approved by the project owner on 2026-12-23.** Isolate [business PostgreSQL](../../infra/postgres/README.md) from Keycloak storage. Keep authorization in the Java application. Use Spring JDBC for explicit snapshot queries and Flyway for versioned migrations. Require tenant-scoped queries, composite constraints and negative isolation tests. Evaluate row-level security before a shared deployment. A foreign key cannot prevent an unscoped read.
+
+Identify a physical machine independently of its customer-specific installation periods. A machine cannot have overlapping installations, even across customers. Any exception requires explicit business approval. Rejoining creates a new membership period. Require an independent authorized customer maintenance manager for restricted grants, distinct from the applicant and beneficiary across linked accounts. Restoring revoked access requires new recipient eligibility for a new revision. See the [logical model](../architecture/tenant-data.md#logical-model).
+
+### Database authority
+
+**Approved by the project owner on 2026-12-24.** Use the [four local database roles](../../infra/postgres/README.md#provisioning-and-verification). Separate bootstrap administration from migration and application logins. Keep schema ownership on a role without login. Require explicit owner activation on migration connections for consistent ownership. This reduces accidental privilege use. Compromised migration credentials can still exercise owner powers.
+
+Grant runtime access per operation as tables are introduced. Limit status reads to required columns and reserve Flyway history for migration management. Grant identity or membership writes only for implemented enrollment and lifecycle operations. Do not grant physical deletion or unrestricted status changes. Column grants alone cannot restrict transition direction or customer rows.
+
+Audit insertion by the application must not confer read, update, delete or truncate privileges. A compromised writer can still submit false events. Before implementing transactional auditing, evaluate independent ownership of the audit schema and objects, migration authority and resistance to history changes. Record the decision and residual administrator powers before proceeding.
+
 ### Hybrid revocation
 
 **Accepted by the project owner on 2026-12-23. Enforcement is planned.** Retain short-lived access tokens, refresh rotation and local JWT verification with cached public keys. A signature attests to issuance. A fresh key download cannot establish whether a person is still employed or a session has ended.
