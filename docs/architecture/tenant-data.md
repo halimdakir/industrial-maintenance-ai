@@ -1,10 +1,10 @@
 # Tenant data and transaction boundaries
 
-**Approved direction.** [ADR-0004](../decisions/0004-identity-and-tenancy.md) places business authorization in Java with shared-schema PostgreSQL and versioned migrations. The [French status read](authentication.md#french-status-api) follows the approved concurrency rules below. The physical constraints and indexes remain proposals. No tables or migrations exist for this workflow yet.
+**Approved direction.** [ADR-0004](../decisions/0004-identity-and-tenancy.md) places business authorization in Java with shared-schema PostgreSQL and versioned migrations. The [French status read](authentication.md#french-status-api) follows the approved concurrency rules below. The [first migration](../../services/enterprise-api/src/main/resources/db/migration/V1__identity_and_membership.sql) defines principals, identity bindings, customers and memberships. The remaining physical constraints and indexes are proposals.
 
 ## Logical model
 
-Approved relationships for the customer read. The diagrams omit audit and decision evidence. They describe design intent pending migrations. Customer keys scope both sides of each tenant relationship, including references between recipients, revisions and request relationships.
+Approved relationships for the customer read. The diagrams omit audit and decision evidence. Beyond the first migration, they describe design intent. Customer keys scope both sides of each tenant relationship, including references between recipients, revisions and request relationships.
 
 ```mermaid
 erDiagram
