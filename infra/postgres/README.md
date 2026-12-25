@@ -49,6 +49,18 @@ if ($LASTEXITCODE) { throw 'PostgreSQL role checks failed' }
 
 The checks simulate the two login identities inside the bootstrap session and test effective privileges on disposable objects. They do not authenticate the two logins. Repeat after a restart. Confirm the same volume and cluster identity before relying on persistence.
 
+## Before the first business migration
+
+The membership exclusion constraint combines UUID equality with time range overlap. PostgreSQL needs `btree_gist` for the UUID comparisons. Only bootstrap can install it under the local role policy. Run [extension provisioning](provision-extensions.sql) on both new and existing development volumes after the role checks. It is safe to repeat and stops on unexpected ownership, placement or non-superuser write access to the extension schema.
+
+```powershell
+Get-Content -Raw -LiteralPath infra/postgres/provision-extensions.sql |
+    docker compose -f infra/postgres/compose.yaml exec -T postgres sh -ec 'export PGPASSWORD=$(cat /run/secrets/bootstrap-password); exec psql -X -w -h 127.0.0.1 -U maintenance_bootstrap -d maintenance -v ON_ERROR_STOP=1'
+if ($LASTEXITCODE) { throw 'PostgreSQL extension provisioning failed' }
+```
+
+Keep the extension in `maintenance_extensions` so the business schema remains empty for Flyway. Never grant `CREATE` on the database to the owner or migration login to install an extension.
+
 ## Local login setup and inspection
 
 On a fresh cluster only, generate separate 32-byte random passwords as lowercase hex. Keep them in the same private directory as the bootstrap file, under `migration-password` and `runtime-password`. Never overwrite files for a provisioned cluster. These two files are not mounted into PostgreSQL.
