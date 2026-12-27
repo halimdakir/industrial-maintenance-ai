@@ -95,3 +95,30 @@ jobs:
 
       - name: Exercise MCP against the freshly built Java API
         run: .\services\ai-service\.venv\Scripts\python.exe -I -B -u tests/e2e/model_selected_ticket_read.py
+
+  database:
+    name: PostgreSQL migrations and constraints
+    # The pinned PostgreSQL image needs Linux containers.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Temurin 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25.0.5.1+2'
+          architecture: x64
+
+      - name: Run the database tests
+        working-directory: services/enterprise-api
+        run: >-
+          sh ./mvnw --batch-mode --no-transfer-progress --strict-checksums --show-version
+          '-Dtest=*DatabaseTest' clean test
