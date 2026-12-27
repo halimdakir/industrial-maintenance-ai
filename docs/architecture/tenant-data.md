@@ -1,10 +1,10 @@
 # Tenant data and transaction boundaries
 
-**Approved direction.** [ADR-0004](../decisions/0004-identity-and-tenancy.md) places business authorization in Java with shared-schema PostgreSQL and versioned migrations. The [French status read](authentication.md#french-status-api) follows the approved concurrency rules below. The [first migration](../../services/enterprise-api/src/main/resources/db/migration/V1__identity_and_membership.sql) defines principals, identity bindings, customers and memberships. The remaining physical constraints and indexes are proposals.
+**Approved direction.** [ADR-0004](../decisions/0004-identity-and-tenancy.md) places business authorization in Java with shared-schema PostgreSQL and versioned migrations. The [French status read](authentication.md#french-status-api) follows the approved concurrency rules below. The [versioned migrations](../../services/enterprise-api/src/main/resources/db/migration) define identities, memberships, machine placement, service requests, access grants, classification history, publications and recipients. Intake reports, provider assignments, delivery attempts, withdrawal and additional indexes are still proposals.
 
 ## Logical model
 
-Approved relationships for the customer read. The diagrams omit audit and decision evidence. Beyond the first migration, they describe design intent. Customer keys scope both sides of each tenant relationship, including references between recipients, revisions and request relationships.
+Approved relationships for the customer read, defined by the migrations. The diagrams omit audit and approval records. Customer keys scope both sides of each tenant relationship, including references between recipients, revisions and request relationships. The migrations grant the application no access yet.
 
 ```mermaid
 erDiagram
@@ -27,6 +27,7 @@ erDiagram
     INSTALLATION ||--o{ SERVICE_REQUEST : concerns
     MEMBERSHIP ||--o{ REQUEST_RELATIONSHIP : holds
     SERVICE_REQUEST ||--o{ REQUEST_RELATIONSHIP : identifies
+    SERVICE_REQUEST ||--o{ REQUEST_CLASSIFICATION : records
     REQUEST_RELATIONSHIP ||--o{ RESTRICTED_GRANT : qualifies
     PRINCIPAL ||--o{ RESTRICTED_GRANT : approves
     SERVICE_REQUEST ||--o{ PUBLICATION : has
@@ -46,8 +47,9 @@ Use stable internal IDs. Make customer identifiers mandatory on tenant records. 
 | Membership | One period belongs to one customer and principal. Disallow overlapping active periods for the same pair. Rejoining creates a distinct ID. |
 | Site and installation | A site belongs to its operating customer. Reference the installation by customer, site and installation ID. Preserve historical placement on transfer. Never derive scope from legal ownership. |
 | Intake report | Keep the assigned recording employee, reporter claims and verification evidence separate. Unresolved reports remain in a restricted provider intake queue, outside tenant searches. On resolution validate the assignment and attach only to a request in the established customer. |
-| Service request | Unique public reference within its customer. Require the site and installation to agree before disclosure. Withhold unresolved cases. Two customers may use the same reference. |
-| Relationship and grants | Bind each requester or contact to a membership period and request in the same customer. Constrain site and installation grants to their customer and target. A restricted grant binds the same request and beneficiary, approval record and validity interval. |
+| Service request | Unique public reference within its customer. Require a known site and installation that agree. Unclear reports stay in intake. Two customers may use the same reference. |
+| Classification | Keep each decision as a numbered revision with its author, time and reason. The highest revision is current. Withhold an unclassified request. |
+| Relationship and grants | Bind each requester or contact to a membership period and request in the same customer. Constrain site and installation grants to their customer and target. A restricted grant uses one approval and matches its request, beneficiary and exact dates. The approver differs from the applicant. A recorded revocation cannot be changed. |
 | Provider assignment | Reference the provider principal and customer. Bind any narrower site, job or work order through that customer. Require an expiry for subcontractors. |
 | Publication and recipient | Unique revision number per customer and request. Reference both revision and relationship through the same customer and request. Corrections can only supersede an earlier revision of that request. A delivery attempt references a specific recipient and revision. |
 
