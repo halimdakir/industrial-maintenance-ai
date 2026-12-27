@@ -26,7 +26,7 @@ import org.testcontainers.utility.MountableFile;
 /** A disposable PostgreSQL with the real roles. Data stays in memory and passwords are random. */
 final class MaintenancePostgres implements AutoCloseable {
 
-    static final String LATEST = "6";
+    static final String LATEST = "7";
 
     /** postgres:18.7-trixie, the image used by infra/postgres/compose.yaml. */
     private static final DockerImageName IMAGE = DockerImageName.parse(
@@ -39,6 +39,7 @@ final class MaintenancePostgres implements AutoCloseable {
 
     private final PostgreSQLContainer container;
     private final String migrationPassword = randomPassword();
+    private final String runtimePassword = randomPassword();
 
     private MaintenancePostgres() {
         var bootstrapPassword = randomPassword();
@@ -64,6 +65,7 @@ final class MaintenancePostgres implements AutoCloseable {
             try (var connection = database.container.createConnection("");
                  var statement = connection.createStatement()) {
                 statement.execute("ALTER ROLE maintenance_migration PASSWORD '" + database.migrationPassword + "'");
+                statement.execute("ALTER ROLE maintenance_runtime PASSWORD '" + database.runtimePassword + "'");
             }
             return database;
         } catch (SQLException | RuntimeException failure) {
@@ -114,7 +116,12 @@ final class MaintenancePostgres implements AutoCloseable {
 
     /** The migration login as it connects, before it activates the owner role. */
     DataSource migrationLogin() {
-        return configure(new PGSimpleDataSource());
+        return configure(new PGSimpleDataSource(), "maintenance_migration", migrationPassword);
+    }
+
+    /** The login the API uses. */
+    DataSource runtime() {
+        return configure(new PGSimpleDataSource(), "maintenance_runtime", runtimePassword);
     }
 
     /** The migration login, activating the owner role on every connection. */
@@ -131,7 +138,7 @@ final class MaintenancePostgres implements AutoCloseable {
                     throw failure;
                 }
             }
-        });
+        }, "maintenance_migration", migrationPassword);
     }
 
     /** Adds one row with a new ID and commits it. */
@@ -193,10 +200,10 @@ final class MaintenancePostgres implements AutoCloseable {
         }
     }
 
-    private DataSource configure(PGSimpleDataSource source) {
+    private DataSource configure(PGSimpleDataSource source, String user, String password) {
         source.setUrl("jdbc:postgresql://" + container.getHost() + ":" + container.getMappedPort(PORT) + "/maintenance");
-        source.setUser("maintenance_migration");
-        source.setPassword(migrationPassword);
+        source.setUser(user);
+        source.setPassword(password);
         return source;
     }
 

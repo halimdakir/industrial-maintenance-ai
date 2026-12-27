@@ -1,0 +1,72 @@
+package io.github.halimdakir.maintenance.customerstatus;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.postgresql.util.PSQLException;
+
+/** The status lookup tests show that this access is enough. These tests show that there is nothing more. */
+class RuntimeAccessDatabaseTest {
+
+    @Test
+    void readsOnlyTheColumnsOfTheStatusLookup() throws Exception {
+        assertEquals(List.of(
+                "identity_binding: issuer, principal_id, status, subject",
+                "installation: customer_id, id, site_id, valid_from, valid_until",
+                "machine_grant: customer_id, installation_id, membership_id, site_id, valid_from, valid_until",
+                "membership: customer_id, id, principal_id, valid_from, valid_until",
+                "principal: id, status",
+                "publication: customer_id, id, next_customer_action, public_status, published_at, revision_number, "
+                        + "service_request_id, supersedes_revision_number, withdrawn_at",
+                "publication_recipient: customer_id, eligibility_ended_at, publication_id, request_relationship_id, "
+                        + "service_request_id",
+                "request_classification: classification, customer_id, revision_number, service_request_id",
+                "request_relationship: customer_id, id, membership_id, service_request_id, valid_from, valid_until",
+                "restricted_grant: active_period, customer_id, request_relationship_id, service_request_id",
+                "service_request: customer_id, id, installation_id, public_reference, site_id",
+                "site_grant: customer_id, membership_id, site_id, valid_from, valid_until"),
+                MaintenancePostgres.shared().query("""
+                        SELECT c.relname || ': ' || string_agg(a.attname::text, ', ' ORDER BY a.attname)
+                        FROM pg_class c
+                        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                        WHERE c.relnamespace = 'maintenance'::regnamespace AND c.relkind = 'r'
+                          AND has_column_privilege('maintenance_runtime', c.oid, a.attnum, 'SELECT')
+                        GROUP BY c.relname
+                        ORDER BY c.relname"""));
+    }
+
+    /** Includes the migration history table. */
+    @Test
+    void changesNothingAndSharesNothing() throws Exception {
+        assertEquals(List.of(), MaintenancePostgres.shared().query("""
+                SELECT relname FROM pg_class
+                WHERE relnamespace = 'maintenance'::regnamespace AND relkind = 'r'
+                  AND (has_table_privilege('maintenance_runtime', oid, 'DELETE,TRUNCATE,TRIGGER,MAINTAIN')
+                    OR has_any_column_privilege('maintenance_runtime', oid,
+                        'INSERT,UPDATE,REFERENCES,SELECT WITH GRANT OPTION'))
+                ORDER BY relname"""));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT withdrawal_reason FROM maintenance.publication",
+            "SELECT kind FROM maintenance.request_relationship",
+            "SELECT id FROM maintenance.customer",
+            "SELECT version FROM maintenance.flyway_schema_history",
+            "INSERT INTO maintenance.principal DEFAULT VALUES",
+            "UPDATE maintenance.publication SET withdrawn_at = NULL WHERE false",
+            "DELETE FROM maintenance.publication_recipient WHERE false",
+            "SET ROLE maintenance_owner"})
+    void refusesEverythingElse(String sql) throws Exception {
+        try (var connection = MaintenancePostgres.shared().runtime().getConnection();
+             var statement = connection.createStatement()) {
+            var failure = assertThrows(PSQLException.class, () -> statement.execute(sql));
+
+            assertEquals("42501", failure.getSQLState(), failure.getMessage());
+        }
+    }
+}

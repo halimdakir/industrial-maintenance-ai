@@ -46,11 +46,12 @@ class MigrationDatabaseTest {
         try (var database = MaintenancePostgres.start()) {
             database.provisionExtensions();
 
-            assertEquals(6, database.flyway(MaintenancePostgres.LATEST).migrate().migrationsExecuted);
+            assertEquals(7, database.flyway(MaintenancePostgres.LATEST).migrate().migrationsExecuted);
             assertEquals(0, database.flyway(MaintenancePostgres.LATEST).migrate().migrationsExecuted);
 
             assertEquals(TABLES, tables(database));
-            assertEquals(List.of("1:true", "2:true", "3:true", "4:true", "5:true", "6:true"), history(database));
+            assertEquals(List.of("1:true", "2:true", "3:true", "4:true", "5:true", "6:true",
+                    "7:true"), history(database));
         }
     }
 
@@ -78,7 +79,7 @@ class MigrationDatabaseTest {
                     "service_request_id", request, "publication_id", publication,
                     "request_relationship_id", contact));
 
-            database.flyway("6").migrate();
+            database.flyway(MaintenancePostgres.LATEST).migrate();
 
             assertEquals(List.of(publication.toString()), database.query(
                     "SELECT id FROM maintenance.publication WHERE withdrawn_at IS NULL"));
@@ -89,16 +90,14 @@ class MigrationDatabaseTest {
     }
 
     @Test
-    void givesOwnershipToTheOwnerAndNoAccessToTheRuntime() throws Exception {
+    void givesEveryTableToTheOwner() throws Exception {
         var database = MaintenancePostgres.shared();
 
         assertEquals(TABLES, tables(database));
         assertEquals(List.of(), database.query("""
                 SELECT relname FROM pg_class
                 WHERE relnamespace = 'maintenance'::regnamespace AND relkind = 'r'
-                  AND (relowner <> 'maintenance_owner'::regrole
-                    OR has_table_privilege('maintenance_runtime', oid, 'DELETE,TRUNCATE,TRIGGER,MAINTAIN')
-                    OR has_any_column_privilege('maintenance_runtime', oid, 'SELECT,INSERT,UPDATE,REFERENCES'))
+                  AND relowner <> 'maintenance_owner'::regrole
                 ORDER BY relname"""));
     }
 

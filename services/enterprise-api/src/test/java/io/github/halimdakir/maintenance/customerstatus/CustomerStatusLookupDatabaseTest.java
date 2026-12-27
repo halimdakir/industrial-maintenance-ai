@@ -207,7 +207,7 @@ class CustomerStatusLookupDatabaseTest {
 
     @Test
     void reportsAFailedConnectionAsAnError() {
-        var lookup = new CustomerStatusLookup(new DelegatingDataSource(database.owner()) {
+        var lookup = new CustomerStatusLookup(new DelegatingDataSource(database.runtime()) {
             @Override
             public Connection getConnection() throws SQLException {
                 throw new SQLException("Synthetic connection failure", "08001");
@@ -349,7 +349,7 @@ class CustomerStatusLookupDatabaseTest {
     // Lookup ----------------------------------------------------------------------
 
     private CustomerStatusLookup lookup() {
-        return new CustomerStatusLookup(database.owner());
+        return new CustomerStatusLookup(database.runtime());
     }
 
     private CustomerStatus find() {
@@ -362,7 +362,7 @@ class CustomerStatusLookupDatabaseTest {
 
     /** Commits a change in another session between the start of the read transaction and its query. */
     private CustomerStatus findAfter(TimedChange change) {
-        DataSource changesFirst = new DelegatingDataSource(database.owner()) {
+        DataSource changesFirst = new DelegatingDataSource(database.runtime()) {
             @Override
             public Connection getConnection() throws SQLException {
                 var connection = super.getConnection();
