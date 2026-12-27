@@ -51,13 +51,13 @@ final class Refusals {
         }
     }
 
-    private static void assertRule(String state, String constraint, PSQLException failure) {
+    static void assertRule(String state, String constraint, PSQLException failure) {
         assertEquals(state, failure.getSQLState(), failure.getMessage());
         assertEquals(constraint, failure.getServerErrorMessage().getConstraint(), failure.getMessage());
     }
 
     /** True once PostgreSQL reports that waiter is blocked by holder. False if the task ends first. */
-    private static boolean waitsFor(MaintenancePostgres database, Connection waiter, Connection holder, Future<?> task)
+    static boolean waitsFor(MaintenancePostgres database, Connection waiter, Connection holder, Future<?> task)
             throws SQLException, InterruptedException {
         int waiterId = waiter.unwrap(PGConnection.class).getBackendPID();
         int holderId = holder.unwrap(PGConnection.class).getBackendPID();

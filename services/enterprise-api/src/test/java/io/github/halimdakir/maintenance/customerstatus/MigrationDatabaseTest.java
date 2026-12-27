@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 class MigrationDatabaseTest {
 
     private static final List<String> TABLES = List.of("customer", "identity_binding", "installation", "machine",
-            "machine_grant", "membership", "principal", "publication", "publication_recipient",
+            "machine_grant", "membership", "platform_mandate", "principal", "publication", "publication_recipient",
             "request_classification", "request_relationship", "restricted_grant", "restricted_grant_approval",
             "service_request", "site", "site_grant");
 
@@ -46,12 +46,12 @@ class MigrationDatabaseTest {
         try (var database = MaintenancePostgres.start()) {
             database.provisionExtensions();
 
-            assertEquals(7, database.flyway(MaintenancePostgres.LATEST).migrate().migrationsExecuted);
+            assertEquals(8, database.flyway(MaintenancePostgres.LATEST).migrate().migrationsExecuted);
             assertEquals(0, database.flyway(MaintenancePostgres.LATEST).migrate().migrationsExecuted);
 
             assertEquals(TABLES, tables(database));
             assertEquals(List.of("1:true", "2:true", "3:true", "4:true", "5:true", "6:true",
-                    "7:true"), history(database));
+                    "7:true", "8:true"), history(database));
         }
     }
 
@@ -66,6 +66,7 @@ class MigrationDatabaseTest {
             var customer = rows.customer("ATLAS");
             var person = rows.person();
             var membership = rows.membership(person, customer);
+            var suspended = database.insert("principal", row("status", "SUSPENDED"));
 
             database.flyway("3").migrate();
             var request = rows.request(customer);
@@ -86,6 +87,9 @@ class MigrationDatabaseTest {
             assertEquals(List.of(recipient.toString()), database.query(
                     "SELECT id FROM maintenance.publication_recipient WHERE eligibility_ended_at IS NULL"));
             assertEquals(List.of(membership.toString()), database.query("SELECT id FROM maintenance.membership"));
+            assertEquals(List.of(suspended.toString()), database.query("""
+                    SELECT id FROM maintenance.principal
+                    WHERE status = 'SUSPENDED' AND suspended_by_principal_id IS NULL"""));
         }
     }
 

@@ -33,6 +33,14 @@ record SyntheticRows(MaintenancePostgres database) {
         return database.insert("principal", row("status", "ACTIVE"));
     }
 
+    /** A person with a platform mandate from January, with no end. */
+    UUID mandateHolder() throws SQLException {
+        var holder = person();
+        database.insert("platform_mandate",
+                row("principal_id", holder, "approved_by_principal_id", person(), "valid_from", JANUARY));
+        return holder;
+    }
+
     UUID customer(String name) throws SQLException {
         return database.insert("customer", row("customer_code", name + "-" + UUID.randomUUID()));
     }

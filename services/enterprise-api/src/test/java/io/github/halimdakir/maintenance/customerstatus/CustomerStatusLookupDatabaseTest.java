@@ -83,9 +83,11 @@ class CustomerStatusLookupDatabaseTest {
 
         switch (change) {
             case "person suspended" -> database.execute(
-                    "UPDATE maintenance.principal SET status = 'SUSPENDED' WHERE id = ?", camille);
+                    "UPDATE maintenance.principal SET status = 'SUSPENDED', suspended_by_principal_id = ? WHERE id = ?",
+                    rows.mandateHolder(), camille);
             case "login suspended" -> database.execute(
-                    "UPDATE maintenance.identity_binding SET status = 'SUSPENDED' WHERE principal_id = ?", camille);
+                    "UPDATE maintenance.identity_binding SET status = 'SUSPENDED', suspended_by_principal_id = ? "
+                            + "WHERE principal_id = ?", rows.mandateHolder(), camille);
             case "membership ended" -> setPeriod("membership", atAtlas.membership(), JANUARY, MARCH);
             case "contact link ended" -> setPeriod("request_relationship", atAtlas.contactLink(), JANUARY, MARCH);
             case "site access ended" -> setPeriod("site_grant", atAtlas.siteGrant(), JANUARY, MARCH);

@@ -9,16 +9,17 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.postgresql.util.PSQLException;
 
-/** The status lookup tests show that this access is enough. These tests show that there is nothing more. */
+/** The status lookup and suspension tests show that this access is enough. These tests show that there is nothing more. */
 class RuntimeAccessDatabaseTest {
 
     @Test
-    void readsOnlyTheColumnsOfTheStatusLookup() throws Exception {
+    void readsOnlyTheColumnsItNeeds() throws Exception {
         assertEquals(List.of(
-                "identity_binding: issuer, principal_id, status, subject",
+                "identity_binding: id, issuer, principal_id, status, subject",
                 "installation: customer_id, id, site_id, valid_from, valid_until",
                 "machine_grant: customer_id, installation_id, membership_id, site_id, valid_from, valid_until",
                 "membership: customer_id, id, principal_id, valid_from, valid_until",
+                "platform_mandate: active_period, principal_id",
                 "principal: id, status",
                 "publication: customer_id, id, next_customer_action, public_status, published_at, revision_number, "
                         + "service_request_id, supersedes_revision_number, withdrawn_at",
@@ -39,15 +40,28 @@ class RuntimeAccessDatabaseTest {
                         ORDER BY c.relname"""));
     }
 
+    @Test
+    void changesOnlyTheStatusOfAccounts() throws Exception {
+        assertEquals(List.of("identity_binding: status, suspended_by_principal_id",
+                "principal: status, suspended_by_principal_id"), MaintenancePostgres.shared().query("""
+                        SELECT c.relname || ': ' || string_agg(a.attname::text, ', ' ORDER BY a.attname)
+                        FROM pg_class c
+                        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+                        WHERE c.relnamespace = 'maintenance'::regnamespace AND c.relkind = 'r'
+                          AND has_column_privilege('maintenance_runtime', c.oid, a.attnum, 'UPDATE')
+                        GROUP BY c.relname
+                        ORDER BY c.relname"""));
+    }
+
     /** Includes the migration history table. */
     @Test
-    void changesNothingAndSharesNothing() throws Exception {
+    void addsNothingRemovesNothingAndSharesNothing() throws Exception {
         assertEquals(List.of(), MaintenancePostgres.shared().query("""
                 SELECT relname FROM pg_class
                 WHERE relnamespace = 'maintenance'::regnamespace AND relkind = 'r'
                   AND (has_table_privilege('maintenance_runtime', oid, 'DELETE,TRUNCATE,TRIGGER,MAINTAIN')
                     OR has_any_column_privilege('maintenance_runtime', oid,
-                        'INSERT,UPDATE,REFERENCES,SELECT WITH GRANT OPTION'))
+                        'INSERT,REFERENCES,SELECT WITH GRANT OPTION,UPDATE WITH GRANT OPTION'))
                 ORDER BY relname"""));
     }
 
@@ -58,6 +72,10 @@ class RuntimeAccessDatabaseTest {
             "SELECT id FROM maintenance.customer",
             "SELECT version FROM maintenance.flyway_schema_history",
             "INSERT INTO maintenance.principal DEFAULT VALUES",
+            "INSERT INTO maintenance.platform_mandate DEFAULT VALUES",
+            "UPDATE maintenance.platform_mandate SET revoked_at = NULL WHERE false",
+            "UPDATE maintenance.principal SET status_changed_at = NULL WHERE false",
+            "UPDATE maintenance.identity_binding SET principal_id = NULL WHERE false",
             "UPDATE maintenance.publication SET withdrawn_at = NULL WHERE false",
             "DELETE FROM maintenance.publication_recipient WHERE false",
             "SET ROLE maintenance_owner"})
