@@ -4,7 +4,9 @@
 
 ## Logical model
 
-Approved relationships for the customer read, defined by the migrations. The diagrams omit audit and approval records. Customer keys scope both sides of each tenant relationship, including references between recipients, revisions and request relationships. The application login can read only the columns the status lookup uses, and cannot write. These grants limit columns, not rows, so keeping customers apart depends on the query.
+Approved relationships for the customer read, defined by the migrations. The diagrams omit audit and approval records. Customer keys scope both sides of each tenant relationship, including references between recipients, revisions and request relationships. The application login can read only the columns the status lookup and suspension need. It can change only the status of a login or person and who suspended it. These grants limit columns, not rows, so keeping customers apart depends on the query.
+
+Suspension is enforced in the database only. A named person needs a current platform mandate, and the only status change is from `ACTIVE` to `SUSPENDED`. No application code suspends anyone yet, and the database does not require an audit record.
 
 ```mermaid
 erDiagram
