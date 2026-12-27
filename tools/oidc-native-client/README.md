@@ -111,6 +111,16 @@ Reject scope expansion. A single renewal can be in flight. Local close interrupt
 it and prevents late results from restoring credentials. Clearing Java references
 does not guarantee memory erasure.
 
+## Sign-in evidence check
+
+With local Keycloak running, check whether an access token can prove a new sign-in:
+
+```powershell
+java -cp tools/oidc-native-client/target/oidc-native-client.jar io.github.halimdakir.maintenance.tools.oidc.SignInEvidence
+```
+
+Use one synthetic account and one browser profile. The check asks for three password sign-ins and one logout. It prints fixed text without tokens or session IDs. `INCONCLUSIVE` is not evidence. It does not test a session ended by an administrator.
+
 ## Checks
 
 The default build exercises discovery, S256, state, nonce, issuer checks and

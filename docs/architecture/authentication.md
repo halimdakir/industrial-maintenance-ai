@@ -66,7 +66,7 @@ The client still validates the ID token issuer after exchange. Java separately v
 
 Reconcile periodically, after interruptions and on detected gaps. Alert on missed events or conflicting state. A known block stays in force until independent review, even if a later sync reports an enabled account. Require fresh credentials after reactivation. If the last verified state exceeds the permitted age and cannot be refreshed, return 503 for affected protected operations. A confirmed suspension with otherwise valid credentials yields 403.
 
-Persist a reactivation cutoff per affected binding. Require verified evidence of a new authentication strictly after that cutoff. A new issuance time alone is insufficient because refresh can mint a token from an old session. Reject ambiguous timestamps and missing proof. Verify how Keycloak supplies authentication time or an equivalent session binding before enabling recovery. Recheck current permissions independently.
+Persist a reactivation cutoff per affected binding. Require verified evidence of a new authentication strictly after that cutoff. A new issuance time alone is insufficient because refresh can mint a token from an old session. Reject ambiguous timestamps and missing proof. A local check with Keycloak 26.8.3 showed that refresh tokens issued before a new sign-in in the same session return the new `auth_time`. Authentication time alone is therefore insufficient. End the old session first and require a different `sid`. Verify session termination by an administrator before enabling recovery. Recheck current permissions independently.
 
 ### Session logout
 
