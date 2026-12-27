@@ -1,10 +1,10 @@
 # Tenant data and transaction boundaries
 
-**Approved direction.** [ADR-0004](../decisions/0004-identity-and-tenancy.md) places business authorization in Java with shared-schema PostgreSQL and versioned migrations. The [French status read](authentication.md#french-status-api) follows the approved concurrency rules below. The [versioned migrations](../../services/enterprise-api/src/main/resources/db/migration) define identities, memberships, machine placement, service requests, access grants, classification history, publications and recipients. Intake reports, provider assignments, delivery attempts, withdrawal and additional indexes are still proposals.
+**Approved direction.** [ADR-0004](../decisions/0004-identity-and-tenancy.md) places business authorization in Java with shared-schema PostgreSQL and versioned migrations. The [French status read](authentication.md#french-status-api) follows the approved concurrency rules below. The [versioned migrations](../../services/enterprise-api/src/main/resources/db/migration) define identities, memberships, machine placement, service requests, access grants, classification history, publications, recipients, withdrawal and the end of recipient eligibility. The status lookup is implemented and tested, but no API endpoint uses it yet. Intake reports, provider assignments, delivery attempts and additional indexes are still proposals.
 
 ## Logical model
 
-Approved relationships for the customer read, defined by the migrations. The diagrams omit audit and approval records. Customer keys scope both sides of each tenant relationship, including references between recipients, revisions and request relationships. The migrations grant the application no access yet.
+Approved relationships for the customer read, defined by the migrations. The diagrams omit audit and approval records. Customer keys scope both sides of each tenant relationship, including references between recipients, revisions and request relationships. The application login can read only the columns the status lookup uses, and cannot write. These grants limit columns, not rows, so keeping customers apart depends on the query.
 
 ```mermaid
 erDiagram
@@ -51,13 +51,13 @@ Use stable internal IDs. Make customer identifiers mandatory on tenant records. 
 | Classification | Keep each decision as a numbered revision with its author, time and reason. The highest revision is current. Withhold an unclassified request. |
 | Relationship and grants | Bind each requester or contact to a membership period and request in the same customer. Constrain site and installation grants to their customer and target. A restricted grant uses one approval and matches its request, beneficiary and exact dates. The approver differs from the applicant. A recorded revocation cannot be changed. |
 | Provider assignment | Reference the provider principal and customer. Bind any narrower site, job or work order through that customer. Require an expiry for subcontractors. |
-| Publication and recipient | Unique revision number per customer and request. Reference both revision and relationship through the same customer and request. Corrections can only supersede an earlier revision of that request. A delivery attempt references a specific recipient and revision. |
+| Publication and recipient | Unique revision number per customer and request. Reference both revision and relationship through the same customer and request. Corrections can only supersede an earlier revision of that request. A withdrawal records its author, time and reason. A recorded withdrawal or end of eligibility cannot be changed. A delivery attempt references a specific recipient and revision. |
 
 Use foreign keys for structural links and checks for valid intervals. Reject duplicate recipient links and conflicting effective periods at the database boundary. Keep history on closure instead of cascading deletion. Java must validate changing permissions, purpose, approval authority and separation of duties within the transaction. A structurally valid link conveys no current authority.
 
 ## Read and revocation ordering
 
-**Approved for ordinary customer status reads.** Evaluate each status lookup in a fresh read-only transaction against the primary. Use one statement at Read Committed for the current identity binding, membership, grants, case, recipient and publication projection. Use the statement snapshot as the decision point. Resolve the operation scope before touching case data. Return only the permitted fields. Never reuse a previous allow result, an old transaction snapshot or a lagging replica. Include the current binding check in the statement so a suspension since the operation check blocks the read.
+**Approved for ordinary customer status reads.** Evaluate each status lookup in a fresh read-only transaction against the primary. Use one statement at Read Committed for the current identity binding, membership, grants, case, recipient and publication projection. Use the statement snapshot as the decision point. Resolve the operation scope before touching case data. Return only the permitted fields. Hide a request once its machine is no longer at that installation. Never reuse a previous allow result, an old transaction snapshot or a lagging replica. Include the current binding check in the statement so a suspension since the operation check blocks the read.
 
 | Order | Expected outcome |
 |---|---|
