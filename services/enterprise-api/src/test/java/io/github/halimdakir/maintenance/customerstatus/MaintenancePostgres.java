@@ -52,6 +52,7 @@ final class MaintenancePostgres implements AutoCloseable {
                 .withTmpFs(Map.of("/var/lib/postgresql", "rw"))
                 .withCopyFileToContainer(script("01-bootstrap.sql"), "/docker-entrypoint-initdb.d/01-bootstrap.sql")
                 .withCopyFileToContainer(script("provision-extensions.sql"), "/work/provision-extensions.sql")
+                .withCopyFileToContainer(script("provision-audit.sql"), "/work/provision-audit.sql")
                 // Random port on loopback only. The default would listen on every interface.
                 .withCreateContainerCmdModifier(command -> command.getHostConfig().withPortBindings(
                         new PortBinding(Ports.Binding.bindIp("127.0.0.1"), new ExposedPort(PORT))));
@@ -62,7 +63,7 @@ final class MaintenancePostgres implements AutoCloseable {
         var database = new MaintenancePostgres();
         try {
             database.container.start();
-            try (var connection = database.container.createConnection("");
+            try (var connection = database.bootstrapConnection();
                  var statement = connection.createStatement()) {
                 statement.execute("ALTER ROLE maintenance_migration PASSWORD '" + database.migrationPassword + "'");
                 statement.execute("ALTER ROLE maintenance_runtime PASSWORD '" + database.runtimePassword + "'");
@@ -81,6 +82,7 @@ final class MaintenancePostgres implements AutoCloseable {
             try {
                 database.provisionExtensions();
                 database.flyway(LATEST).migrate();
+                database.provisionAudit();
             } catch (Exception failure) {
                 database.close();
                 throw failure;
@@ -90,14 +92,27 @@ final class MaintenancePostgres implements AutoCloseable {
         return shared;
     }
 
-    /** Runs the real script with psql, as the bootstrap login. */
     void provisionExtensions() throws Exception {
+        runAsBootstrap("provision-extensions.sql");
+    }
+
+    void provisionAudit() throws Exception {
+        runAsBootstrap("provision-audit.sql");
+    }
+
+    /** Runs the real script with psql, as the bootstrap login. */
+    private void runAsBootstrap(String script) throws Exception {
         var result = container.execInContainer("psql", "-X", "-w", "-q", "-h", "127.0.0.1",
                 "-U", "maintenance_bootstrap", "-d", "maintenance", "-v", "ON_ERROR_STOP=1",
-                "-f", "/work/provision-extensions.sql");
+                "-f", "/work/" + script);
         if (result.getExitCode() != 0) {
-            throw new IllegalStateException("Extension provisioning failed: " + result.getStderr());
+            throw new IllegalStateException(script + " failed: " + result.getStderr());
         }
+    }
+
+    /** Superuser access, for setup and for reading what no other role may read. */
+    Connection bootstrapConnection() throws SQLException {
+        return container.createConnection("");
     }
 
     Flyway flyway(String version) {
@@ -172,7 +187,13 @@ final class MaintenancePostgres implements AutoCloseable {
 
     /** First column of every row, as text. */
     List<String> query(String sql, Object... values) throws SQLException {
-        try (var connection = owner().getConnection(); var statement = connection.prepareStatement(sql)) {
+        try (var connection = owner().getConnection()) {
+            return query(connection, sql, values);
+        }
+    }
+
+    static List<String> query(Connection connection, String sql, Object... values) throws SQLException {
+        try (var statement = connection.prepareStatement(sql)) {
             bind(statement, values);
             try (var rows = statement.executeQuery()) {
                 var result = new ArrayList<String>();

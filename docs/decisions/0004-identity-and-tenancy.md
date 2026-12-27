@@ -29,7 +29,7 @@ Identify a physical machine independently of its customer-specific installation 
 
 ### Database authority
 
-**Approved by the project owner on 2026-12-24.** Use the [four local database roles](../../infra/postgres/README.md#provisioning-and-verification). Separate bootstrap administration from migration and application logins. Keep schema ownership on a role without login. Require explicit owner activation on migration connections for consistent ownership. This reduces accidental privilege use. Compromised migration credentials can still exercise owner powers.
+**Approved by the project owner on 2026-12-24.** Use the [local database roles](../../infra/postgres/README.md#provisioning-and-verification). Separate bootstrap administration from migration and application logins. Keep schema ownership on a role without login. Require explicit owner activation on migration connections for consistent ownership. This reduces accidental privilege use. Compromised migration credentials can still exercise owner powers.
 
 Grant runtime access per operation as tables are introduced. Limit status reads to required columns and reserve Flyway history for migration management. Grant identity or membership writes only for implemented enrollment and lifecycle operations. Do not grant physical deletion or unrestricted status changes. Column grants alone cannot restrict transition direction or customer rows.
 

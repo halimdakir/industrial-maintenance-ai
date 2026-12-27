@@ -36,6 +36,7 @@ The image runs [01-bootstrap.sql](01-bootstrap.sql) inside a transaction on firs
 | `maintenance_owner` | Owns the business schema. Cannot log in. |
 | `maintenance_migration` | Connects to the business database. Must explicitly run `SET ROLE maintenance_owner` on each migration connection before Flyway creates history or application objects. |
 | `maintenance_runtime` | Connects and resolves names in the business schema. No role memberships, DDL or default table grants. |
+| `maintenance_audit_owner` | Owns the audit schema. Cannot log in and has no members. Created by the audit script, not on first start. |
 
 Migration and runtime logins start without passwords. They cannot authenticate with SCRAM until credentials are provisioned separately. Never reuse the bootstrap secret. No application role can connect to the default administration databases through the initial public grants.
 
@@ -60,6 +61,16 @@ if ($LASTEXITCODE) { throw 'PostgreSQL extension provisioning failed' }
 ```
 
 Keep the extension in `maintenance_extensions` so the business schema remains empty for Flyway. Never grant `CREATE` on the database to the owner or migration login to install an extension.
+
+## Audit storage
+
+Run [audit provisioning](provision-audit.sql) as bootstrap on both new and existing clusters, before the application writes audit records. It is safe to repeat and stops on unexpected ownership, access or table structure. It does not detect or update an older list of actions or reasons. See [ADR-0013](../../docs/decisions/0013-audit-ownership.md) for why Flyway does not manage it.
+
+```powershell
+Get-Content -Raw -LiteralPath infra/postgres/provision-audit.sql |
+    docker compose -f infra/postgres/compose.yaml exec -T postgres sh -ec 'export PGPASSWORD=$(cat /run/secrets/bootstrap-password); exec psql -X -w -h 127.0.0.1 -U maintenance_bootstrap -d maintenance -v ON_ERROR_STOP=1'
+if ($LASTEXITCODE) { throw 'PostgreSQL audit provisioning failed' }
+```
 
 ## Local login setup and inspection
 
