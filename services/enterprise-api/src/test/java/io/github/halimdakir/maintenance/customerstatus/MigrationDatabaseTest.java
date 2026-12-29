@@ -1,5 +1,6 @@
 package io.github.halimdakir.maintenance.customerstatus;
 
+import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.FEBRUARY;
 import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.JANUARY;
 import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.row;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -46,12 +47,12 @@ class MigrationDatabaseTest {
         try (var database = MaintenancePostgres.start()) {
             database.provisionExtensions();
 
-            assertEquals(10, database.flyway(MaintenancePostgres.LATEST).migrate().migrationsExecuted);
+            assertEquals(11, database.flyway(MaintenancePostgres.LATEST).migrate().migrationsExecuted);
             assertEquals(0, database.flyway(MaintenancePostgres.LATEST).migrate().migrationsExecuted);
 
             assertEquals(TABLES, tables(database));
             assertEquals(List.of("1:true", "2:true", "3:true", "4:true", "5:true", "6:true",
-                    "7:true", "8:true", "9:true", "10:true"), history(database));
+                    "7:true", "8:true", "9:true", "10:true", "11:true"), history(database));
         }
     }
 
@@ -88,7 +89,20 @@ class MigrationDatabaseTest {
             database.execute("UPDATE maintenance.site_grant SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?",
                     revokedGrant);
 
+            database.flyway("10").migrate();
+            var revokedRestricted = database.insert("restricted_grant",
+                    rows.restrictedGrant(customer, request, contact, JANUARY));
+            database.execute("UPDATE maintenance.restricted_grant SET revoked_at = ? WHERE id = ?",
+                    FEBRUARY, revokedRestricted);
+
             database.flyway(MaintenancePostgres.LATEST).migrate();
+
+            assertEquals(List.of(revokedRestricted.toString()), database.query("""
+                    SELECT id FROM maintenance.restricted_grant
+                    WHERE revoked_at = ? AND revoked_by_principal_id IS NULL""", FEBRUARY));
+            assertEquals(List.of(contact.toString()), database.query("""
+                    SELECT id FROM maintenance.request_relationship
+                    WHERE revoked_at IS NULL AND active_period @> clock_timestamp()"""));
 
             assertEquals(List.of(revokedGrant.toString()), database.query("""
                     SELECT id FROM maintenance.site_grant
@@ -97,7 +111,9 @@ class MigrationDatabaseTest {
                     "SELECT id FROM maintenance.publication WHERE withdrawn_at IS NULL"));
             assertEquals(List.of(recipient.toString()), database.query(
                     "SELECT id FROM maintenance.publication_recipient WHERE eligibility_ended_at IS NULL"));
-            assertEquals(List.of(membership.toString()), database.query("SELECT id FROM maintenance.membership"));
+            assertEquals(List.of(membership.toString()), database.query("""
+                    SELECT id FROM maintenance.membership
+                    WHERE revoked_at IS NULL AND active_period @> clock_timestamp()"""));
             assertEquals(List.of(siteGrant.toString()), database.query("""
                     SELECT id FROM maintenance.site_grant
                     WHERE revoked_at IS NULL AND active_period @> clock_timestamp()"""));

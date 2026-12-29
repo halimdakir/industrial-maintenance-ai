@@ -13,14 +13,16 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Lou and Nina may remove access at ATLAS. Camille has access to one site and one machine there. */
+/** Lou and Nina may remove access at ATLAS. Camille has every kind of access there. */
 class RevocationAuthorityDatabaseTest {
 
     private static final String MANDATE_RULE = "revocation_requires_mandate";
@@ -33,8 +35,8 @@ class RevocationAuthorityDatabaseTest {
     private UUID lou;
     private UUID nina;
     private UUID camille;
-    private UUID siteGrant;
-    private UUID machineGrant;
+    /** One row of Camille's for each table. */
+    private Map<String, UUID> access;
 
     @BeforeEach
     void addPeopleAndGrants() throws Exception {
@@ -46,16 +48,29 @@ class RevocationAuthorityDatabaseTest {
         camille = rows.person();
         var membership = rows.membership(camille, atlas);
         var site = rows.site(atlas);
-        siteGrant = database.insert("site_grant", row("customer_id", atlas, "membership_id", membership,
-                "site_id", site, "valid_from", JANUARY));
-        machineGrant = database.insert("machine_grant", row("customer_id", atlas, "membership_id", membership,
-                "site_id", site, "installation_id", rows.installation(atlas, site), "valid_from", JANUARY));
+        var installation = rows.installation(atlas, site);
+        var request = rows.request(atlas, site, installation);
+        var link = rows.contact(atlas, request, membership);
+        access = Map.of(
+                "membership", membership,
+                "site_grant", database.insert("site_grant", row("customer_id", atlas,
+                        "membership_id", membership, "site_id", site, "valid_from", JANUARY)),
+                "machine_grant", database.insert("machine_grant", row("customer_id", atlas,
+                        "membership_id", membership, "site_id", site, "installation_id", installation,
+                        "valid_from", JANUARY)),
+                "request_relationship", link,
+                "restricted_grant", database.insert("restricted_grant",
+                        rows.restrictedGrant(atlas, request, link, JANUARY)));
+    }
+
+    static List<String> tables() {
+        return List.of("membership", "site_grant", "machine_grant", "request_relationship", "restricted_grant");
     }
 
     // One session --------------------------------------------------------------------
 
     @ParameterizedTest
-    @ValueSource(strings = {"site_grant", "machine_grant"})
+    @MethodSource("tables")
     void recordsWhoRevoked(String table) throws Exception {
         assertEquals(1, revoke(table, lou));
 
@@ -84,7 +99,7 @@ class RevocationAuthorityDatabaseTest {
             default -> { }
         }
 
-        for (var table : List.of("site_grant", "machine_grant")) {
+        for (var table : tables()) {
             assertRefused(CHECK, MANDATE_RULE, () -> revoke(table, actor));
             try (var owner = database.owner().getConnection()) {
                 assertRefused(CHECK, MANDATE_RULE, () -> revoke(owner, table, actor));
@@ -94,7 +109,7 @@ class RevocationAuthorityDatabaseTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"site_grant", "machine_grant"})
+    @MethodSource("tables")
     void refusesRevokingOnesOwnAccess(String table) throws Exception {
         mandate(camille, JANUARY, null, null);
 
@@ -104,7 +119,7 @@ class RevocationAuthorityDatabaseTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"site_grant", "machine_grant"})
+    @MethodSource("tables")
     void refusesANameWithoutARevocation(String table) throws Exception {
         try (var connection = database.runtime().getConnection()) {
             assertRefused(CHECK, table + "_revoked_by_time", () -> update(connection,
@@ -114,13 +129,88 @@ class RevocationAuthorityDatabaseTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"site_grant", "machine_grant"})
+    @MethodSource("tables")
     void refusesASnapshotThatCouldMissARevokedMandate(String table) throws Exception {
         try (var connection = database.runtime().getConnection()) {
             connection.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
 
             assertRefused(CHECK, "revocation_requires_read_committed", () -> revoke(connection, table, lou));
         }
+    }
+
+    /** Lou has no mandate at BOREAL, so a change that reaches it fails completely. */
+    @Test
+    void changesNothingWhenARevocationReachesAnotherCustomer() throws Exception {
+        rows.membership(camille, rows.customer("BOREAL"));
+
+        try (var connection = database.runtime().getConnection()) {
+            assertRefused(CHECK, MANDATE_RULE, () -> update(connection, "UPDATE maintenance.membership "
+                    + "SET revoked_at = CURRENT_TIMESTAMP, revoked_by_principal_id = ? WHERE principal_id = ?",
+                    lou, camille));
+        }
+
+        assertEquals(List.of("2"), database.query("""
+                SELECT count(*) FROM maintenance.membership
+                WHERE principal_id = ? AND revoked_at IS NULL""", camille));
+    }
+
+    // A mandate ends with the membership ------------------------------------------------
+
+    @Test
+    void revokesCurrentAndFutureMandatesWithTheMembership() throws Exception {
+        var alex = rows.person();
+        var membership = rows.membership(alex, atlas);
+        var boreal = rows.customer("BOREAL");
+        var tomorrow = OffsetDateTime.now().plusDays(1).withNano(0);
+        mandate(alex, JANUARY, FEBRUARY, null);
+        mandate(alex, FEBRUARY, tomorrow, null);
+        mandate(alex, tomorrow, null, null);
+        database.insert("customer_mandate", row("customer_id", boreal, "principal_id", alex,
+                "approved_by_principal_id", rows.person(), "valid_from", JANUARY));
+
+        assertEquals(1, revokeMembership(membership, lou));
+
+        var mandates = """
+                SELECT concat_ws(' ', coalesce(revoked_by_principal_id::text, 'nobody'),
+                    revoked_at BETWEEN clock_timestamp() - interval '1 minute' AND clock_timestamp(),
+                    active_period @> clock_timestamp())
+                FROM maintenance.customer_mandate WHERE principal_id = ? AND customer_id = ? ORDER BY valid_from""";
+        assertEquals(List.of("nobody f", lou + " t f", lou + " t f"), database.query(mandates, alex, atlas),
+                "expired, current, future");
+        assertEquals(List.of("nobody t"), database.query(mandates, alex, boreal));
+    }
+
+    @Test
+    void refusesAHolderWhoseMembershipWasRevoked() throws Exception {
+        revokeMembership(rows.membership(nina, atlas), lou);
+
+        for (var table : tables()) {
+            assertRefused(CHECK, MANDATE_RULE, () -> revoke(table, nina));
+        }
+    }
+
+    /** Lou stands for a provider service manager: a mandate at ATLAS, but no membership there. */
+    @Test
+    void allowsAHolderWhoNeverHadAMembership() throws Exception {
+        assertEquals(List.of("0"), database.query(
+                "SELECT count(*) FROM maintenance.membership WHERE principal_id = ?", lou));
+        revokeMembership(rows.membership(nina, atlas), lou);
+
+        for (var table : tables()) {
+            assertEquals(1, revoke(table, lou), table);
+        }
+    }
+
+    @Test
+    void keepsTheMandateWhenTheMembershipRevocationIsRolledBack() throws Exception {
+        var membership = rows.membership(nina, atlas);
+        try (var connection = database.runtime().getConnection()) {
+            connection.setAutoCommit(false);
+            assertEquals(1, revokeMembership(connection, membership, lou));
+            connection.rollback();
+        }
+
+        assertEquals(1, revoke("site_grant", nina));
     }
 
     // Two sessions at the same time ----------------------------------------------------
@@ -183,10 +273,52 @@ class RevocationAuthorityDatabaseTest {
         assertEquals(List.of(), revokedBy("site_grant"));
     }
 
+    @Test
+    void refusesAHolderWhoWaitedForTheirMembershipToBeRevoked() throws Exception {
+        var membership = rows.membership(nina, atlas);
+        try (var sessions = new TwoSessions(database, database.runtime().getConnection(),
+                database.runtime().getConnection())) {
+            revokeMembership(sessions.first, membership, lou);
+            var waiting = sessions.startSecond(() -> revoke(sessions.second, "site_grant", nina));
+            sessions.first.commit();
+
+            assertRule(CHECK, MANDATE_RULE, refusal(waiting));
+        }
+
+        assertEquals(List.of(), revokedBy("site_grant"));
+    }
+
+    @Test
+    void finishesARevocationBeforeTheHoldersMembershipIsRevoked() throws Exception {
+        var membership = rows.membership(nina, atlas);
+        try (var sessions = new TwoSessions(database, database.runtime().getConnection(),
+                database.runtime().getConnection())) {
+            revoke(sessions.first, "site_grant", nina);
+            var waiting = sessions.startSecond(() -> revokeMembership(sessions.second, membership, lou));
+            sessions.first.commit();
+
+            assertEquals(1, waiting.get(10, TimeUnit.SECONDS));
+        }
+
+        assertEquals(List.of(nina.toString()), revokedBy("site_grant"));
+        assertRefused(CHECK, MANDATE_RULE, () -> revoke("machine_grant", nina));
+    }
+
     // Helpers ------------------------------------------------------------------------
 
+    private int revokeMembership(UUID membership, UUID actor) throws SQLException {
+        try (var connection = database.runtime().getConnection()) {
+            return revokeMembership(connection, membership, actor);
+        }
+    }
+
+    private static int revokeMembership(Connection connection, UUID membership, UUID actor) throws SQLException {
+        return update(connection, "UPDATE maintenance.membership SET revoked_at = CURRENT_TIMESTAMP, "
+                + "revoked_by_principal_id = ? WHERE id = ?", actor, membership);
+    }
+
     private UUID grant(String table) {
-        return table.equals("site_grant") ? siteGrant : machineGrant;
+        return access.get(table);
     }
 
     /** Empty while the grant is not revoked. */

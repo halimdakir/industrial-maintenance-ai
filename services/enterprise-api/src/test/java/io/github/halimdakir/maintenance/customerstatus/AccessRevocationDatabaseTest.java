@@ -25,9 +25,10 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Camille has access to one ATLAS site and one machine there. Nina may revoke it. Lou has no mandate at first. */
+/** Camille has a membership and a request link at ATLAS. Nina may revoke access. Lou has no mandate at first. */
 class AccessRevocationDatabaseTest {
 
     private MaintenancePostgres database;
@@ -36,6 +37,9 @@ class AccessRevocationDatabaseTest {
     private UUID membership;
     private UUID site;
     private UUID installation;
+    private UUID request;
+    private UUID link;
+    private UUID newcomer;
     private UUID lou;
     private UUID nina;
     private UUID manager;
@@ -48,15 +52,22 @@ class AccessRevocationDatabaseTest {
         membership = rows.membership(rows.person(), atlas);
         site = rows.site(atlas);
         installation = rows.installation(atlas, site);
+        request = rows.request(atlas, site, installation);
+        link = rows.contact(atlas, request, membership);
+        newcomer = rows.person();
         lou = rows.person();
         nina = rows.customerMandateHolder(atlas);
         manager = rows.person();
     }
 
-    // Site and machine grants --------------------------------------------------------
+    // Every kind of access -----------------------------------------------------------
+
+    static List<String> tables() {
+        return List.of("membership", "site_grant", "machine_grant", "request_relationship", "restricted_grant");
+    }
 
     @ParameterizedTest
-    @ValueSource(strings = {"site_grant", "machine_grant"})
+    @MethodSource("tables")
     void setsTheRevocationTimeItself(String table) throws Exception {
         var grant = database.insert(table, grant(table));
 
@@ -70,7 +81,7 @@ class AccessRevocationDatabaseTest {
 
     /** The rule applies to the owner role too. */
     @ParameterizedTest
-    @ValueSource(strings = {"site_grant", "machine_grant"})
+    @MethodSource("tables")
     void keepsARevocation(String table) throws Exception {
         var grant = database.insert(table, grant(table));
         asApplication(revokeGrant(table), MARCH, nina, grant);
@@ -86,20 +97,20 @@ class AccessRevocationDatabaseTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"site_grant", "machine_grant"})
+    @MethodSource("tables")
     void allowsANewGrantOnlyAfterTheRevocation(String table) throws Exception {
         var grant = database.insert(table, grant(table));
         asApplication(revokeGrant(table), MARCH, nina, grant);
 
         assertRefused(OVERLAP, table + "_no_overlap", () -> database.insert(table, grant(table)));
         assertDoesNotThrow(() -> database.insert(table,
-                with(grant(table), "valid_from", OffsetDateTime.now().plusMinutes(1))));
+                grant(table, OffsetDateTime.now().plusMinutes(1))));
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"site_grant", "machine_grant"})
+    @MethodSource("tables")
     void neverStartsAFutureGrantThatWasRevoked(String table) throws Exception {
-        var future = database.insert(table, with(grant(table), "valid_from", OffsetDateTime.now().plusDays(1)));
+        var future = database.insert(table, grant(table, OffsetDateTime.now().plusDays(1)));
 
         asApplication(revokeGrant(table), MARCH, nina, future);
 
@@ -111,13 +122,12 @@ class AccessRevocationDatabaseTest {
 
     @Test
     void endsEligibilityOnceWithItsOwnTime() throws Exception {
-        var request = rows.request(atlas, site, installation);
         var publication = database.insert("publication", row("customer_id", atlas, "service_request_id", request,
                 "revision_number", 1, "author_principal_id", manager, "published_at", JANUARY,
                 "public_status", "Synthetic status"));
         var recipient = database.insert("publication_recipient", row("customer_id", atlas,
                 "service_request_id", request, "publication_id", publication,
-                "request_relationship_id", rows.contact(atlas, request, membership)));
+                "request_relationship_id", link));
         var end = "UPDATE maintenance.publication_recipient SET eligibility_ended_at = ? WHERE publication_id = ?";
 
         assertEquals(1, asApplication(end, JANUARY, publication));
@@ -207,10 +217,25 @@ class AccessRevocationDatabaseTest {
 
     // Helpers ------------------------------------------------------------------------
 
-    /** From January, with no end. */
-    private Map<String, Object> grant(String table) {
-        var grant = row("customer_id", atlas, "membership_id", membership, "site_id", site, "valid_from", JANUARY);
-        return table.equals("machine_grant") ? with(grant, "installation_id", installation) : grant;
+    private Map<String, Object> grant(String table) throws SQLException {
+        return grant(table, JANUARY);
+    }
+
+    /** A valid row that does not overlap the rows added before each test. */
+    private Map<String, Object> grant(String table, OffsetDateTime start) throws SQLException {
+        // PostgreSQL stores microseconds, and a restricted grant must match its approval exactly.
+        var from = start.withNano(0);
+        return switch (table) {
+            case "membership" -> row("customer_id", atlas, "principal_id", newcomer, "valid_from", from);
+            case "site_grant" -> row("customer_id", atlas, "membership_id", membership, "site_id", site,
+                    "valid_from", from);
+            case "machine_grant" -> row("customer_id", atlas, "membership_id", membership, "site_id", site,
+                    "installation_id", installation, "valid_from", from);
+            case "request_relationship" -> row("customer_id", atlas, "service_request_id", request,
+                    "membership_id", membership, "kind", "REQUESTER", "valid_from", from);
+            case "restricted_grant" -> rows.restrictedGrant(atlas, request, link, from);
+            default -> throw new IllegalArgumentException(table);
+        };
     }
 
     /** For Lou at ATLAS from January, with no end. */

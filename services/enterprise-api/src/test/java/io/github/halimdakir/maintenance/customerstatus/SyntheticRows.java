@@ -89,4 +89,16 @@ record SyntheticRows(MaintenancePostgres database) {
         return database.insert("request_relationship", row("customer_id", customer, "service_request_id", request,
                 "membership_id", membership, "kind", "DESIGNATED_CONTACT", "valid_from", JANUARY));
     }
+
+    /** Adds an approval and returns a restricted grant that matches it, from this time until 2099. Not saved yet. */
+    Map<String, Object> restrictedGrant(UUID customer, UUID request, UUID link, OffsetDateTime from)
+            throws SQLException {
+        var until = OffsetDateTime.parse("2099-01-01T00:00Z");
+        var approval = database.insert("restricted_grant_approval", row("customer_id", customer,
+                "service_request_id", request, "request_relationship_id", link, "applicant_principal_id", person(),
+                "approver_principal_id", person(), "approved_at", JANUARY, "approved_from", from,
+                "approved_until", until));
+        return row("customer_id", customer, "service_request_id", request, "request_relationship_id", link,
+                "approval_id", approval, "valid_from", from, "valid_until", until);
+    }
 }

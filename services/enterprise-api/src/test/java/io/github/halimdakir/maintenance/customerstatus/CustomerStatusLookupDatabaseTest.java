@@ -163,7 +163,7 @@ class CustomerStatusLookupDatabaseTest {
         classify(atAtlas, 2, "RESTRICTED");
         var grant = grantRestrictedAccess(ending.equals("expired") ? MARCH : OffsetDateTime.now().plusDays(1));
         if (ending.equals("revoked")) {
-            database.execute("UPDATE maintenance.restricted_grant SET revoked_at = ? WHERE id = ?", FEBRUARY, grant);
+            revoke("restricted_grant", grant);
         }
 
         assertEquals(NO_ACCESS, find());

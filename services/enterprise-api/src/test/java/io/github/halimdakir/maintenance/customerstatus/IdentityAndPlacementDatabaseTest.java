@@ -25,7 +25,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 class IdentityAndPlacementDatabaseTest {
 
-    private static final String MEMBERSHIP_OVERLAP = "membership_principal_id_customer_id_tstzrange_excl";
+    private static final String MEMBERSHIP_OVERLAP = "membership_no_overlap";
     private static final String PLACEMENT_OVERLAP = "installation_no_overlap";
 
     private MaintenancePostgres database;

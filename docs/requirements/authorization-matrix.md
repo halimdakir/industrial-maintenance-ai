@@ -105,6 +105,7 @@ flowchart TD
 - Keep at least three platform mandate holders. Having fewer never blocks a suspension.
 - A platform mandate does not allow removing access at a customer. That requires a mandate for the customer.
 - Revoking site access also revokes that person's machine access at the site. Current and future grants end together.
+- Revoking a membership also revokes that person's current and future mandates at that customer. Mandates at other customers stay.
 - The database cannot check a holder's job or the role of the person who named them. Verify both before recording a mandate.
 
 ### Proposed pilot safeguards

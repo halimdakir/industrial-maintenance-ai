@@ -201,19 +201,19 @@ class RequestAndGrantDatabaseTest {
     @Test
     void refusesUsingOneApprovalTwice() throws Exception {
         var grant = restrictedGrant(JANUARY, MARCH);
-        revoke(database.insert("restricted_grant", grant), JANUARY);
+        database.insert("restricted_grant", with(grant, "revoked_at", JANUARY));
 
         assertRefused(DUPLICATE, "restricted_grant_approval_once_uq",
                 () -> database.insert("restricted_grant", grant));
     }
 
     // Revocation ------------------------------------------------------------------
+    // Rows are added already revoked, because the database sets the time of a later revocation itself.
 
     @Test
     void endsAccessAtTheRevocation() throws Exception {
-        var grant = database.insert("restricted_grant", restrictedGrant(JANUARY, MARCH));
-
-        revoke(grant, FEBRUARY);
+        var grant = database.insert("restricted_grant",
+                with(restrictedGrant(JANUARY, MARCH), "revoked_at", FEBRUARY));
 
         assertEquals("true", access(grant, JANUARY));
         assertEquals("true", access(grant, FEBRUARY.minusNanos(1_000)));
@@ -222,9 +222,8 @@ class RequestAndGrantDatabaseTest {
 
     @Test
     void givesNoAccessWhenRevokedBeforeTheStart() throws Exception {
-        var grant = database.insert("restricted_grant", restrictedGrant(FEBRUARY, MARCH));
-
-        revoke(grant, JANUARY);
+        var grant = database.insert("restricted_grant",
+                with(restrictedGrant(FEBRUARY, MARCH), "revoked_at", JANUARY));
 
         assertEquals(List.of("true"), database.query(
                 "SELECT isempty(active_period)::text FROM maintenance.restricted_grant WHERE id = ?", grant));
@@ -233,8 +232,8 @@ class RequestAndGrantDatabaseTest {
     @ParameterizedTest(name = "revocation {0}")
     @ValueSource(strings = {"cleared", "moved later", "moved earlier"})
     void refusesChangingARevocation(String change) throws Exception {
-        var grant = database.insert("restricted_grant", restrictedGrant(JANUARY, MARCH));
-        revoke(grant, FEBRUARY);
+        var grant = database.insert("restricted_grant",
+                with(restrictedGrant(JANUARY, MARCH), "revoked_at", FEBRUARY));
         var newValue = switch (change) {
             case "cleared" -> null;
             case "moved later" -> MARCH;
@@ -246,7 +245,7 @@ class RequestAndGrantDatabaseTest {
 
     @Test
     void acceptsANewGrantOnlyFromTheRevocation() throws Exception {
-        revoke(database.insert("restricted_grant", restrictedGrant(JANUARY, MARCH)), FEBRUARY);
+        database.insert("restricted_grant", with(restrictedGrant(JANUARY, MARCH), "revoked_at", FEBRUARY));
         var tooEarly = restrictedGrant(FEBRUARY.minusNanos(1_000), APRIL);
 
         assertRefused(OVERLAP, "restricted_grant_no_overlap", () -> database.insert("restricted_grant", tooEarly));

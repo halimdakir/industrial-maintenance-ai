@@ -20,7 +20,7 @@ class RuntimeAccessDatabaseTest {
                 "installation: customer_id, id, site_id, valid_from, valid_until",
                 "machine_grant: customer_id, id, installation_id, membership_id, revoked_at, site_id, valid_from, "
                         + "valid_until",
-                "membership: customer_id, id, principal_id, valid_from, valid_until",
+                "membership: customer_id, id, principal_id, revoked_at, valid_from, valid_until",
                 "platform_mandate: active_period, principal_id",
                 "principal: id, status",
                 "publication: customer_id, id, next_customer_action, public_status, published_at, revision_number, "
@@ -28,8 +28,10 @@ class RuntimeAccessDatabaseTest {
                 "publication_recipient: customer_id, eligibility_ended_at, publication_id, request_relationship_id, "
                         + "service_request_id",
                 "request_classification: classification, customer_id, revision_number, service_request_id",
-                "request_relationship: customer_id, id, membership_id, service_request_id, valid_from, valid_until",
-                "restricted_grant: active_period, customer_id, request_relationship_id, service_request_id",
+                "request_relationship: customer_id, id, membership_id, revoked_at, service_request_id, valid_from, "
+                        + "valid_until",
+                "restricted_grant: active_period, customer_id, id, request_relationship_id, revoked_at, "
+                        + "service_request_id",
                 "service_request: customer_id, id, installation_id, public_reference, site_id",
                 "site_grant: customer_id, id, membership_id, revoked_at, site_id, valid_from, valid_until"),
                 MaintenancePostgres.shared().query("""
@@ -46,8 +48,11 @@ class RuntimeAccessDatabaseTest {
     void suspendsAccountsAndEndsAccessOnly() throws Exception {
         assertEquals(List.of("identity_binding: status, suspended_by_principal_id",
                 "machine_grant: revoked_at, revoked_by_principal_id",
+                "membership: revoked_at, revoked_by_principal_id",
                 "principal: status, suspended_by_principal_id",
                 "publication_recipient: eligibility_ended_at",
+                "request_relationship: revoked_at, revoked_by_principal_id",
+                "restricted_grant: revoked_at, revoked_by_principal_id",
                 "site_grant: revoked_at, revoked_by_principal_id"), MaintenancePostgres.shared().query("""
                         SELECT c.relname || ': ' || string_agg(a.attname::text, ', ' ORDER BY a.attname)
                         FROM pg_class c
@@ -70,6 +75,14 @@ class RuntimeAccessDatabaseTest {
                 ORDER BY relname"""));
     }
 
+    /** It runs with the owner's rights. Executing it would allow revoking any mandate through another trigger. */
+    @Test
+    void cannotUseTheFunctionThatRevokesMandates() throws Exception {
+        assertEquals(List.of("false"), MaintenancePostgres.shared().query("""
+                SELECT has_function_privilege('maintenance_runtime',
+                    'maintenance.revoke_mandates_with_membership()', 'EXECUTE')::text"""));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "SELECT withdrawal_reason FROM maintenance.publication",
@@ -84,6 +97,9 @@ class RuntimeAccessDatabaseTest {
             "INSERT INTO maintenance.site_grant DEFAULT VALUES",
             "UPDATE maintenance.site_grant SET valid_until = NULL WHERE false",
             "UPDATE maintenance.machine_grant SET valid_until = NULL WHERE false",
+            "UPDATE maintenance.membership SET valid_until = NULL WHERE false",
+            "UPDATE maintenance.request_relationship SET valid_until = NULL WHERE false",
+            "UPDATE maintenance.restricted_grant SET valid_until = NULL WHERE false",
             "UPDATE maintenance.principal SET status_changed_at = NULL WHERE false",
             "UPDATE maintenance.identity_binding SET principal_id = NULL WHERE false",
             "UPDATE maintenance.publication SET withdrawn_at = NULL WHERE false",
