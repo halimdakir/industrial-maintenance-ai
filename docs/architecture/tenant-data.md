@@ -8,7 +8,7 @@ Approved relationships for the customer read, defined by the migrations. The dia
 
 To suspend a login or a person, a named person needs a current platform mandate. The database checks this and allows only the change from `ACTIVE` to `SUSPENDED`. The application saves the suspension and its audit record in one transaction. The database itself does not require that record. No API endpoint uses this yet.
 
-A revoked site or machine grant never becomes valid again, and the database sets the time. The person who revokes it must be active and hold a current mandate for that customer. Nobody can revoke their own access. The database checks this, but not who ends a recipient's eligibility, and it does not require an audit record. No application code removes access yet.
+A revoked site or machine grant never becomes valid again, and the database sets the time. The person who revokes it must be active and hold a current mandate for that customer. Nobody can revoke their own access. The database checks this, but not who ends a recipient's eligibility, and it does not require an audit record. The application revokes the grant, ends the updates that needed it and adds the audit records in one transaction. Revoking a site grant also revokes the person's machine grants there. No API endpoint uses this yet.
 
 ```mermaid
 erDiagram

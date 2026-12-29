@@ -11,14 +11,10 @@ import io.github.halimdakir.maintenance.accountsuspension.AccountSuspension;
 import io.github.halimdakir.maintenance.accountsuspension.AccountSuspension.Outcome;
 import io.github.halimdakir.maintenance.accountsuspension.AccountSuspension.Reason;
 import io.github.halimdakir.maintenance.accountsuspension.AccountSuspension.Target;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Proxy;
-import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -32,7 +28,6 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.NestedRuntimeException;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.jdbc.datasource.DelegatingDataSource;
 
 /** Runs as the application login. Lou and Nina hold the platform mandate. Camille does not. */
 class AccountSuspensionDatabaseTest {
@@ -301,42 +296,6 @@ class AccountSuspensionDatabaseTest {
             } finally {
                 release.countDown();
             }
-        }
-    }
-
-    /** Runs test code at chosen moments on a real connection of the application login. */
-    private static class HookedSource extends DelegatingDataSource {
-        final CompletableFuture<Connection> opened = new CompletableFuture<>();
-
-        private HookedSource(DataSource source) {
-            super(source);
-        }
-
-        void beforeCommit() throws Exception {
-        }
-
-        String sql(String original) {
-            return original;
-        }
-
-        @Override
-        public Connection getConnection() throws SQLException {
-            var connection = super.getConnection();
-            opened.complete(connection);
-            return (Connection) Proxy.newProxyInstance(getClass().getClassLoader(),
-                    new Class<?>[] {Connection.class}, (proxy, method, arguments) -> {
-                        if (method.getName().equals("commit")) {
-                            beforeCommit();
-                        }
-                        if (method.getName().equals("prepareStatement")) {
-                            arguments[0] = sql((String) arguments[0]);
-                        }
-                        try {
-                            return method.invoke(connection, arguments);
-                        } catch (InvocationTargetException failure) {
-                            throw failure.getCause();
-                        }
-                    });
         }
     }
 
