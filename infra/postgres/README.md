@@ -64,7 +64,7 @@ Keep the extension in `maintenance_extensions` so the business schema remains em
 
 ## Audit storage
 
-Run [audit provisioning](provision-audit.sql) as bootstrap on both new and existing clusters, before the application writes audit records. It is safe to repeat and stops on unexpected ownership, access or table structure. It does not detect or update an older list of actions or reasons. See [ADR-0013](../../docs/decisions/0013-audit-ownership.md) for why Flyway does not manage it.
+Run [audit provisioning](provision-audit.sql) as bootstrap on both new and existing clusters, before the application writes audit records. It is safe to repeat and stops on unexpected ownership, access or table structure. Each run also updates the list of allowed actions. It does not detect or update an older list of reasons. See [ADR-0013](../../docs/decisions/0013-audit-ownership.md) for why Flyway does not manage it.
 
 ```powershell
 Get-Content -Raw -LiteralPath infra/postgres/provision-audit.sql |

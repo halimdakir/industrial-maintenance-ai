@@ -27,17 +27,13 @@ CREATE TABLE IF NOT EXISTS maintenance_audit.audit_record (
     actor_principal_id UUID NOT NULL,
     affected_principal_id UUID NOT NULL,
     action TEXT NOT NULL,
-    -- The ended grant, membership or link, or the suspended login or person.
+    -- The ended grant, membership, link or mandate, or the suspended login or person.
     target_id UUID NOT NULL,
     scope TEXT NOT NULL,
     customer_id UUID,
     reason_code TEXT NOT NULL,
     outcome TEXT NOT NULL,
 
-    CONSTRAINT audit_record_action_scope CHECK (
-        (scope = 'CUSTOMER' AND action IN ('REVOKE_MEMBERSHIP', 'REVOKE_SITE_GRANT', 'REVOKE_MACHINE_GRANT',
-                                           'REVOKE_RESTRICTED_GRANT', 'REVOKE_REQUEST_LINK'))
-        OR (scope = 'PLATFORM' AND action IN ('SUSPEND_LOGIN', 'SUSPEND_PERSON'))),
     CONSTRAINT audit_record_customer_scope CHECK ((scope = 'CUSTOMER') = (customer_id IS NOT NULL)),
     CONSTRAINT audit_record_person_target CHECK (action <> 'SUSPEND_PERSON' OR target_id = affected_principal_id),
     -- A code, not free text, so no contact details or publication text can be stored.
@@ -46,6 +42,15 @@ CREATE TABLE IF NOT EXISTS maintenance_audit.audit_record (
     CONSTRAINT audit_record_outcome_known CHECK (outcome IN ('COMPLETED', 'REFUSED')),
     CONSTRAINT audit_record_not_own_access CHECK (outcome = 'REFUSED' OR actor_principal_id <> affected_principal_id)
 );
+
+-- Replaced on every run, so an existing table gets new actions too. Fails if an existing record does not fit.
+ALTER TABLE maintenance_audit.audit_record
+    DROP CONSTRAINT IF EXISTS audit_record_action_scope,
+    ADD CONSTRAINT audit_record_action_scope CHECK (
+        (scope = 'CUSTOMER' AND action IN ('REVOKE_MEMBERSHIP', 'REVOKE_SITE_GRANT', 'REVOKE_MACHINE_GRANT',
+                                           'REVOKE_RESTRICTED_GRANT', 'REVOKE_REQUEST_LINK',
+                                           'REVOKE_CUSTOMER_MANDATE'))
+        OR (scope = 'PLATFORM' AND action IN ('SUSPEND_LOGIN', 'SUSPEND_PERSON')));
 
 REVOKE ALL ON maintenance_audit.audit_record FROM PUBLIC, maintenance_runtime;
 REVOKE ALL ON SCHEMA maintenance_audit FROM PUBLIC, maintenance_runtime;

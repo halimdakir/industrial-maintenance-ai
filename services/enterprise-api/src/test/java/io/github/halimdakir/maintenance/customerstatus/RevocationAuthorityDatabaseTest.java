@@ -14,8 +14,10 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -178,6 +180,32 @@ class RevocationAuthorityDatabaseTest {
         assertEquals(List.of("nobody f", lou + " t f", lou + " t f"), database.query(mandates, alex, atlas),
                 "expired, current, future");
         assertEquals(List.of("nobody t"), database.query(mandates, alex, boreal));
+    }
+
+    /** The audit records need the ID of each mandate that ended. An expired one did not end now. */
+    @Test
+    void letsTheApplicationFindTheMandatesThatEnded() throws Exception {
+        var alex = rows.person();
+        var membership = rows.membership(alex, atlas);
+        var tomorrow = OffsetDateTime.now().plusDays(1).withNano(0);
+        mandate(alex, JANUARY, FEBRUARY, null);
+        var current = mandate(alex, FEBRUARY, tomorrow, null);
+        var future = mandate(alex, tomorrow, null, null);
+        var mandates = """
+                SELECT id || ' ' || active_period FROM maintenance.customer_mandate
+                WHERE principal_id = ? AND customer_id = ?""";
+
+        try (var connection = database.runtime().getConnection()) {
+            connection.setAutoCommit(false);
+            var before = MaintenancePostgres.query(connection, mandates, alex, atlas);
+            revokeMembership(connection, membership, lou);
+            var after = MaintenancePostgres.query(connection, mandates, alex, atlas);
+            connection.commit();
+
+            var ended = before.stream().filter(mandate -> !after.contains(mandate))
+                    .map(mandate -> UUID.fromString(mandate.split(" ")[0])).collect(Collectors.toSet());
+            assertEquals(Set.of(current, future), ended);
+        }
     }
 
     @Test
@@ -350,9 +378,9 @@ class RevocationAuthorityDatabaseTest {
                 + "WHERE id = ?", actor, person);
     }
 
-    private void mandate(UUID person, OffsetDateTime from, OffsetDateTime until, OffsetDateTime revoked)
+    private UUID mandate(UUID person, OffsetDateTime from, OffsetDateTime until, OffsetDateTime revoked)
             throws SQLException {
-        database.insert("customer_mandate", row("customer_id", atlas, "principal_id", person,
+        return database.insert("customer_mandate", row("customer_id", atlas, "principal_id", person,
                 "approved_by_principal_id", rows.person(), "valid_from", from, "valid_until", until,
                 "revoked_at", revoked));
     }

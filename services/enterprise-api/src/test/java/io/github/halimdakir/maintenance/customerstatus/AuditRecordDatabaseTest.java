@@ -56,7 +56,7 @@ class AuditRecordDatabaseTest {
     @Test
     void acceptsEveryListedActionAndReason() {
         for (var action : List.of("REVOKE_MEMBERSHIP", "REVOKE_SITE_GRANT", "REVOKE_MACHINE_GRANT",
-                "REVOKE_RESTRICTED_GRANT", "REVOKE_REQUEST_LINK")) {
+                "REVOKE_RESTRICTED_GRANT", "REVOKE_REQUEST_LINK", "REVOKE_CUSTOMER_MANDATE")) {
             assertDoesNotThrow(() -> add(with(revocation(), "action", action)), action);
         }
         for (var action : List.of("SUSPEND_LOGIN", "SUSPEND_PERSON")) {
@@ -216,6 +216,33 @@ class AuditRecordDatabaseTest {
         assertEquals(List.of("COMPLETED"),
                 inspect("SELECT outcome FROM maintenance_audit.audit_record WHERE id = ?", id));
         add(revocation());
+    }
+
+    /** The first version of the table did not accept a revoked mandate. */
+    @Test
+    void addsANewActionToAnExistingTable() throws Exception {
+        var mandate = with(revocation(), "action", "REVOKE_CUSTOMER_MANDATE");
+        try (var separate = MaintenancePostgres.start()) {
+            separate.provisionAudit();
+            try (var bootstrap = separate.bootstrapConnection();
+                 var application = separate.runtime().getConnection()) {
+                run(bootstrap, """
+                        ALTER TABLE maintenance_audit.audit_record
+                            DROP CONSTRAINT audit_record_action_scope,
+                            ADD CONSTRAINT audit_record_action_scope CHECK (
+                                (scope = 'CUSTOMER' AND action IN ('REVOKE_MEMBERSHIP', 'REVOKE_SITE_GRANT',
+                                    'REVOKE_MACHINE_GRANT', 'REVOKE_RESTRICTED_GRANT', 'REVOKE_REQUEST_LINK'))
+                                OR (scope = 'PLATFORM' AND action IN ('SUSPEND_LOGIN', 'SUSPEND_PERSON')))""");
+                add(application, revocation());
+                assertRefused(CHECK, "audit_record_action_scope", () -> add(application, mandate));
+
+                separate.provisionAudit();
+                add(application, mandate);
+
+                assertEquals(List.of("REVOKE_CUSTOMER_MANDATE", "REVOKE_SITE_GRANT"), MaintenancePostgres.query(
+                        bootstrap, "SELECT action FROM maintenance_audit.audit_record ORDER BY action"));
+            }
+        }
     }
 
     @Test

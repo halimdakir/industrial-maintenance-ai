@@ -15,7 +15,7 @@ class RuntimeAccessDatabaseTest {
     @Test
     void readsOnlyTheColumnsItNeeds() throws Exception {
         assertEquals(List.of(
-                "customer_mandate: active_period, customer_id, principal_id",
+                "customer_mandate: active_period, customer_id, id, principal_id",
                 "identity_binding: id, issuer, principal_id, status, subject",
                 "installation: customer_id, id, site_id, valid_from, valid_until",
                 "machine_grant: customer_id, id, installation_id, membership_id, revoked_at, site_id, valid_from, "
