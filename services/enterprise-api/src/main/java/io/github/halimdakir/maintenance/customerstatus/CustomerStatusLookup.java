@@ -16,18 +16,22 @@ final class CustomerStatusLookup {
 
     private static final String SQL = """
             WITH reader_link AS (
-                -- Every link between the reader and the request, including ended links.
+                -- Every link between the reader and the request, including ended and revoked links.
                 -- No row unless the reader has a current membership, site access and machine access.
+                -- revoked_at must be empty everywhere. Comparing times is not enough, because this transaction
+                -- may have started before a revocation that is already committed.
                 SELECT rr.id AS relationship_id,
                        sr.customer_id,
                        sr.id AS service_request_id,
-                       rr.valid_from <= CURRENT_TIMESTAMP
+                       rr.revoked_at IS NULL
+                           AND rr.valid_from <= CURRENT_TIMESTAMP
                            AND (rr.valid_until IS NULL OR rr.valid_until > CURRENT_TIMESTAMP)
                            AND (current_class.classification = 'ORDINARY' OR EXISTS (
                                SELECT 1 FROM maintenance.restricted_grant rg
                                WHERE rg.customer_id = rr.customer_id
                                  AND rg.service_request_id = rr.service_request_id
                                  AND rg.request_relationship_id = rr.id
+                                 AND rg.revoked_at IS NULL
                                  AND rg.active_period @> CURRENT_TIMESTAMP)) AS usable
                 FROM maintenance.identity_binding ib
                 JOIN maintenance.principal p ON p.id = ib.principal_id
@@ -48,6 +52,7 @@ final class CustomerStatusLookup {
                   AND ib.status = 'ACTIVE'
                   AND p.status = 'ACTIVE'
                   AND m.customer_id = :customerId
+                  AND m.revoked_at IS NULL
                   AND m.valid_from <= CURRENT_TIMESTAMP
                   AND (m.valid_until IS NULL OR m.valid_until > CURRENT_TIMESTAMP)
                   AND sr.public_reference = :publicReference
@@ -56,7 +61,6 @@ final class CustomerStatusLookup {
                   AND EXISTS (
                       SELECT 1 FROM maintenance.site_grant sg
                       WHERE sg.customer_id = m.customer_id AND sg.membership_id = m.id AND sg.site_id = sr.site_id
-                        -- Refused even if this transaction started before the revocation.
                         AND sg.revoked_at IS NULL
                         AND sg.valid_from <= CURRENT_TIMESTAMP
                         AND (sg.valid_until IS NULL OR sg.valid_until > CURRENT_TIMESTAMP))

@@ -1,5 +1,6 @@
 package io.github.halimdakir.maintenance.customerstatus;
 
+import static io.github.halimdakir.maintenance.customerstatus.Refusals.waitsFor;
 import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.FEBRUARY;
 import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.JANUARY;
 import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.MARCH;
@@ -7,6 +8,7 @@ import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.row;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -14,11 +16,15 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
@@ -34,6 +40,8 @@ class CustomerStatusLookupDatabaseTest {
     private static final CustomerStatus NO_UPDATE = new CustomerStatus.NoUpdate();
     private static final String ISSUER = "https://issuer.example/realm";
     private static final String REFERENCE = "DI-1042";
+    /** Any number. The test holds this advisory lock to pause a query. */
+    private static final long PAUSE = 1042;
 
     private MaintenancePostgres database;
     private SyntheticRows rows;
@@ -75,8 +83,8 @@ class CustomerStatusLookupDatabaseTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"person suspended", "login suspended", "membership ended", "contact link ended",
-            "site access ended", "machine access ended", "site access revoked", "machine access revoked",
-            "machine moved away", "request unclassified",
+            "membership revoked", "contact link revoked", "site access ended", "machine access ended",
+            "site access revoked", "machine access revoked", "machine moved away", "request unclassified",
             "request restricted"})
     void hidesTheRequestWhenOneConditionIsMissing(String change) throws Exception {
         address(publish(1, null), atAtlas.contactLink());
@@ -93,6 +101,8 @@ class CustomerStatusLookupDatabaseTest {
             case "contact link ended" -> setPeriod("request_relationship", atAtlas.contactLink(), JANUARY, MARCH);
             case "site access ended" -> setPeriod("site_grant", atAtlas.siteGrant(), JANUARY, MARCH);
             case "machine access ended" -> setPeriod("machine_grant", atAtlas.machineGrant(), JANUARY, MARCH);
+            case "membership revoked" -> revoke("membership", atAtlas.membership());
+            case "contact link revoked" -> revoke("request_relationship", atAtlas.contactLink());
             case "site access revoked" -> revoke("site_grant", atAtlas.siteGrant());
             case "machine access revoked" -> revoke("machine_grant", atAtlas.machineGrant());
             case "machine moved away" -> setPeriod("installation", atAtlas.installation(), JANUARY, MARCH);
@@ -200,13 +210,50 @@ class CustomerStatusLookupDatabaseTest {
                 "ends 1 microsecond later");
     }
 
-    /** The read has an earlier time than the revocation, but the revocation is already committed. */
-    @ParameterizedTest
-    @ValueSource(strings = {"site_grant", "machine_grant"})
-    void refusesAGrantRevokedAfterTheReadStarted(String table) {
-        var grant = table.equals("site_grant") ? atAtlas.siteGrant() : atAtlas.machineGrant();
+    // A revocation during a read ----------------------------------------------------
 
-        assertEquals(NO_ACCESS, findAfter(now -> revoke(table, grant)));
+    static List<String> revocableAccess() {
+        return List.of("membership", "request_relationship", "site_grant", "machine_grant", "restricted_grant");
+    }
+
+    /** The read transaction started before the revocation, but its query started after the commit. */
+    @ParameterizedTest
+    @MethodSource("revocableAccess")
+    void refusesAccessRevokedBeforeTheQueryStarted(String table) throws Exception {
+        var access = accessThrough(table);
+        assertEquals(NO_UPDATE, find(), "readable before the revocation");
+
+        assertEquals(NO_ACCESS, findAfter(now -> revoke(table, access)));
+    }
+
+    /** The query already has its snapshot and is paused while the revocation commits. */
+    @ParameterizedTest
+    @MethodSource("revocableAccess")
+    void finishesAReadWhoseQueryStartedBeforeTheRevocation(String table) throws Exception {
+        address(publish(1, null), atAtlas.contactLink());
+        var access = accessThrough(table);
+        var paused = new HookedSource(database.runtime()) {
+            @Override
+            String sql(String original) {
+                return original + " WHERE (SELECT pg_advisory_xact_lock_shared(" + PAUSE + ") IS NOT NULL)";
+            }
+        };
+
+        try (var executor = Executors.newSingleThreadExecutor();
+             var pause = database.owner().getConnection()) {
+            MaintenancePostgres.query(pause, "SELECT pg_advisory_lock(?)", PAUSE);
+            var reading = executor.submit(
+                    () -> new CustomerStatusLookup(paused).find(ISSUER, subject, atlas, REFERENCE));
+            var reader = paused.opened.get(10, TimeUnit.SECONDS);
+            assertTrue(waitsFor(database, reader, pause, reading), "the query should be paused");
+
+            revoke(table, access);
+            MaintenancePostgres.query(pause, "SELECT pg_advisory_unlock(?)", PAUSE);
+
+            assertEquals(update(1), reading.get(10, TimeUnit.SECONDS));
+        }
+
+        assertEquals(NO_ACCESS, find(), "the next read");
     }
 
     // Failures --------------------------------------------------------------------
@@ -329,12 +376,17 @@ class CustomerStatusLookupDatabaseTest {
     // One reader with two links ---------------------------------------------------
 
     /** The latest update went to the ended contact link. The older one must not come back. */
-    @Test
-    void showsNothingWhenTheLatestUpdateWentToAnEndedLink() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"ended", "revoked"})
+    void showsNothingWhenTheLatestUpdateWentToAnEndedLink(String ending) throws Exception {
         address(publish(1, null), requesterLink());
         address(publish(2, null), atAtlas.contactLink());
 
-        setPeriod("request_relationship", atAtlas.contactLink(), JANUARY, MARCH);
+        if (ending.equals("revoked")) {
+            revoke("request_relationship", atAtlas.contactLink());
+        } else {
+            setPeriod("request_relationship", atAtlas.contactLink(), JANUARY, MARCH);
+        }
 
         assertEquals(NO_UPDATE, find());
     }
@@ -432,6 +484,21 @@ class CustomerStatusLookupDatabaseTest {
     private UUID grantMachine(UUID customer, UUID membership, UUID site, UUID installation) throws SQLException {
         return database.insert("machine_grant", row("customer_id", customer, "membership_id", membership,
                 "site_id", site, "installation_id", installation, "valid_from", JANUARY));
+    }
+
+    /** The row in this table that Camille's access depends on. A restricted grant also needs a restricted request. */
+    private UUID accessThrough(String table) throws SQLException {
+        return switch (table) {
+            case "membership" -> atAtlas.membership();
+            case "request_relationship" -> atAtlas.contactLink();
+            case "site_grant" -> atAtlas.siteGrant();
+            case "machine_grant" -> atAtlas.machineGrant();
+            case "restricted_grant" -> {
+                classify(atAtlas, 2, "RESTRICTED");
+                yield grantRestrictedAccess(OffsetDateTime.now().plusDays(1));
+            }
+            default -> throw new IllegalArgumentException(table);
+        };
     }
 
     private void classify(Readable on, int number, String classification) throws SQLException {
