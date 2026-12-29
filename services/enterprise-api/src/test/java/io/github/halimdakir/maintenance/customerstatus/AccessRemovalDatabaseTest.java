@@ -1,6 +1,9 @@
 package io.github.halimdakir.maintenance.customerstatus;
 
 import static io.github.halimdakir.maintenance.accessremoval.AccessRemoval.Target.MACHINE_GRANT;
+import static io.github.halimdakir.maintenance.accessremoval.AccessRemoval.Target.MEMBERSHIP;
+import static io.github.halimdakir.maintenance.accessremoval.AccessRemoval.Target.REQUEST_LINK;
+import static io.github.halimdakir.maintenance.accessremoval.AccessRemoval.Target.RESTRICTED_GRANT;
 import static io.github.halimdakir.maintenance.accessremoval.AccessRemoval.Target.SITE_GRANT;
 import static io.github.halimdakir.maintenance.customerstatus.Refusals.waitsFor;
 import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.FEBRUARY;
@@ -25,6 +28,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,6 +43,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 /**
  * Runs as the application login. Lou and Nina may remove access at ATLAS.
  * Camille has access to machines 1 and 2 in Lyon and machine 3 in Paris, and received one update about each.
+ * Camille also has a restricted grant for the request about machine 1.
  */
 class AccessRemovalDatabaseTest {
 
@@ -58,13 +63,14 @@ class AccessRemovalDatabaseTest {
     private Machine machine1;
     private Machine machine2;
     private Machine machine3;
+    private UUID restrictedGrant;
 
     private record Account(UUID person, String subject) {
     }
 
     /** One machine with one request. Camille and Alex both received its first update. */
-    private record Machine(UUID installation, UUID grant, UUID request, UUID publication, UUID toCamille,
-                           UUID toAlex) {
+    private record Machine(UUID installation, UUID grant, UUID request, UUID publication, UUID link,
+                           UUID toCamille, UUID toAlex) {
     }
 
     @BeforeEach
@@ -84,12 +90,13 @@ class AccessRemovalDatabaseTest {
         machine1 = machine(atlas, camilleAtAtlas, alexAtAtlas, lyon);
         machine2 = machine(atlas, camilleAtAtlas, alexAtAtlas, lyon);
         machine3 = machine(atlas, camilleAtAtlas, alexAtAtlas, paris);
+        restrictedGrant = restrictedGrant(atlas, machine1.request(), machine1.link());
     }
 
     // Removing access ---------------------------------------------------------------
 
     @ParameterizedTest
-    @EnumSource(Target.class)
+    @EnumSource(value = Target.class, names = {"SITE_GRANT", "MACHINE_GRANT"})
     void revokesTheGrantsWithTheirAuditRecords(Target target) throws Exception {
         assertEquals(Outcome.REVOKED, remove(lou, target, grant(target)));
 
@@ -109,7 +116,7 @@ class AccessRemovalDatabaseTest {
     }
 
     @ParameterizedTest
-    @EnumSource(Target.class)
+    @EnumSource(value = Target.class, names = {"SITE_GRANT", "MACHINE_GRANT"})
     void revokesFutureGrantsForTheSamePlace(Target target) throws Exception {
         var tomorrow = OffsetDateTime.now().plusDays(1);
         endAt(SITE_GRANT, lyonGrant, tomorrow);
@@ -139,7 +146,7 @@ class AccessRemovalDatabaseTest {
     // Updates that lose their eligibility ---------------------------------------------
 
     @ParameterizedTest
-    @EnumSource(Target.class)
+    @EnumSource(value = Target.class, names = {"SITE_GRANT", "MACHINE_GRANT"})
     void endsOnlyTheUpdatesThatNeededTheGrant(Target target) throws Exception {
         remove(lou, target, grant(target));
 
@@ -176,23 +183,30 @@ class AccessRemovalDatabaseTest {
         assertEquals(false, isEligible(machine2.toCamille()));
     }
 
-    @Test
-    void keepsAccessAndUpdatesAtAnotherCustomer() throws Exception {
+    @ParameterizedTest
+    @EnumSource(Target.class)
+    void keepsAccessAndUpdatesAtAnotherCustomer(Target target) throws Exception {
         var boreal = rows.customer("BOREAL");
         var membership = rows.membership(camille.person(), boreal);
         var lille = rows.site(boreal);
         var siteGrant = siteGrant(boreal, membership, lille, JANUARY);
         var machine = machine(boreal, membership, rows.membership(rows.person(), boreal), lille);
+        var restricted = restrictedGrant(boreal, machine.request(), machine.link());
+        var mandate = mandate(boreal, camille, JANUARY, null);
 
-        remove(lou, SITE_GRANT, lyonGrant);
+        remove(lou, target, grant(target));
 
+        assertEquals(false, isRevoked(MEMBERSHIP, membership));
+        assertEquals(false, isRevoked(REQUEST_LINK, machine.link()));
+        assertEquals(false, isRevoked(RESTRICTED_GRANT, restricted));
+        assertEquals(false, isMandateRevoked(mandate));
         assertEquals(false, isRevoked(SITE_GRANT, siteGrant));
         assertEquals(false, isRevoked(MACHINE_GRANT, machine.grant()));
         assertTrue(isEligible(machine.toCamille()));
     }
 
     @ParameterizedTest
-    @EnumSource(Target.class)
+    @EnumSource(value = Target.class, names = {"SITE_GRANT", "MACHINE_GRANT"})
     void neverBringsAnOldUpdateBackWithANewGrant(Target target) throws Exception {
         assertInstanceOf(CustomerStatus.Update.class, read(machine1), "readable before");
 
@@ -214,10 +228,196 @@ class AccessRemovalDatabaseTest {
         assertEquals(new CustomerStatus.NoUpdate(), read(machine1));
     }
 
+    // Memberships, request links and restricted grants -----------------------------------
+
+    @Test
+    void endsEverythingAtTheCustomerWithTheMembership() throws Exception {
+        var mandate = mandate(atlas, camille, JANUARY, null);
+
+        assertEquals(Outcome.REVOKED, remove(lou, MEMBERSHIP, camilleAtAtlas));
+
+        assertAudit(record(lou, MEMBERSHIP, camilleAtAtlas, "COMPLETED"),
+                record(lou, "REVOKE_CUSTOMER_MANDATE", mandate, "COMPLETED"),
+                record(lou, SITE_GRANT, lyonGrant, "COMPLETED"),
+                record(lou, SITE_GRANT, parisGrant, "COMPLETED"),
+                record(lou, MACHINE_GRANT, machine1.grant(), "COMPLETED"),
+                record(lou, MACHINE_GRANT, machine2.grant(), "COMPLETED"),
+                record(lou, MACHINE_GRANT, machine3.grant(), "COMPLETED"),
+                record(lou, REQUEST_LINK, machine1.link(), "COMPLETED"),
+                record(lou, REQUEST_LINK, machine2.link(), "COMPLETED"),
+                record(lou, REQUEST_LINK, machine3.link(), "COMPLETED"),
+                record(lou, RESTRICTED_GRANT, restrictedGrant, "COMPLETED"));
+        for (var target : Target.values()) {
+            assertTrue(isRevoked(target, grant(target)), target.name());
+        }
+        assertTrue(isMandateRevoked(mandate));
+        for (var machine : List.of(machine1, machine2, machine3)) {
+            assertEquals(false, isEligible(machine.toCamille()), "Camille loses every update");
+            assertTrue(isEligible(machine.toAlex()), "Alex keeps every update");
+            assertEquals(new CustomerStatus.NoAccess(), read(machine));
+        }
+        assertEquals(false, isRevoked(MEMBERSHIP, alexAtAtlas));
+    }
+
+    @Test
+    void endsAccessThatStartsLaterWithTheMembership() throws Exception {
+        var tomorrow = OffsetDateTime.now().plusDays(1).withNano(0);
+        endAt(MEMBERSHIP, camilleAtAtlas, tomorrow);
+        var membership = database.insert("membership", row("principal_id", camille.person(), "customer_id", atlas,
+                "valid_from", tomorrow));
+        var siteGrant = siteGrant(atlas, membership, lyon, tomorrow);
+        var machineGrant = machineGrant(atlas, membership, lyon, machine1.installation(), tomorrow);
+        var link = link(machine1, membership, "DESIGNATED_CONTACT", tomorrow);
+        var restricted = database.insert("restricted_grant",
+                rows.restrictedGrant(atlas, machine1.request(), link, tomorrow));
+        var mandate = mandate(atlas, camille, tomorrow, null);
+
+        remove(lou, MEMBERSHIP, camilleAtAtlas);
+
+        assertTrue(isRevoked(MEMBERSHIP, membership));
+        assertTrue(isRevoked(SITE_GRANT, siteGrant));
+        assertTrue(isRevoked(MACHINE_GRANT, machineGrant));
+        assertTrue(isRevoked(REQUEST_LINK, link));
+        assertTrue(isRevoked(RESTRICTED_GRANT, restricted));
+        assertTrue(isMandateRevoked(mandate));
+        assertEquals(16, audit(camille).size(), "ten current rows and six later ones");
+    }
+
+    /** Nina removed Lyon first. Another site grant and a mandate expired in February. */
+    @Test
+    void leavesEarlierEndingsAloneWhenTheMembershipIsRemoved() throws Exception {
+        remove(nina, SITE_GRANT, lyonGrant);
+        var revokedAt = revokedAt(SITE_GRANT, lyonGrant);
+        var endedAt = endedAt(machine1.toCamille());
+        var expired = siteGrant(atlas, camilleAtAtlas, rows.site(atlas), JANUARY);
+        endAt(SITE_GRANT, expired, FEBRUARY);
+        var expiredMandate = mandate(atlas, camille, JANUARY, FEBRUARY);
+
+        remove(lou, MEMBERSHIP, camilleAtAtlas);
+
+        assertEquals(revokedAt, revokedAt(SITE_GRANT, lyonGrant));
+        assertEquals(endedAt, endedAt(machine1.toCamille()));
+        assertEquals(false, isRevoked(SITE_GRANT, expired));
+        assertEquals(false, isMandateRevoked(expiredMandate));
+        assertAudit(record(nina, SITE_GRANT, lyonGrant, "COMPLETED"),
+                record(nina, MACHINE_GRANT, machine1.grant(), "COMPLETED"),
+                record(nina, MACHINE_GRANT, machine2.grant(), "COMPLETED"),
+                record(lou, MEMBERSHIP, camilleAtAtlas, "COMPLETED"),
+                record(lou, SITE_GRANT, parisGrant, "COMPLETED"),
+                record(lou, MACHINE_GRANT, machine3.grant(), "COMPLETED"),
+                record(lou, REQUEST_LINK, machine1.link(), "COMPLETED"),
+                record(lou, REQUEST_LINK, machine2.link(), "COMPLETED"),
+                record(lou, REQUEST_LINK, machine3.link(), "COMPLETED"),
+                record(lou, RESTRICTED_GRANT, restrictedGrant, "COMPLETED"));
+    }
+
+    /** Camille is also the requester of the request about machine 1. That is a separate link. */
+    @ParameterizedTest
+    @EnumSource(value = Target.class, names = {"REQUEST_LINK", "RESTRICTED_GRANT"})
+    void endsOnlyWhatUsedTheLink(Target target) throws Exception {
+        var asRequester = link(machine1, camilleAtAtlas, "REQUESTER", JANUARY);
+        var otherGrant = restrictedGrant(atlas, machine1.request(), asRequester);
+        var toRequester = recipient(atlas, machine1.request(), machine1.publication(), asRequester);
+
+        assertEquals(Outcome.REVOKED, remove(lou, target, grant(target)));
+
+        assertTrue(isRevoked(RESTRICTED_GRANT, restrictedGrant));
+        assertEquals(target == REQUEST_LINK, isRevoked(REQUEST_LINK, machine1.link()));
+        assertEquals(false, isEligible(machine1.toCamille()), "sent through the contact link");
+        assertEquals(false, isRevoked(REQUEST_LINK, asRequester));
+        assertEquals(false, isRevoked(RESTRICTED_GRANT, otherGrant));
+        assertTrue(isEligible(toRequester), "sent through the requester link");
+        assertInstanceOf(CustomerStatus.Update.class, read(machine1), "readable through the requester link");
+        assertTrue(isEligible(machine2.toCamille()), "another request");
+        assertTrue(isEligible(machine1.toAlex()), "Alex keeps the update");
+        if (target == REQUEST_LINK) {
+            assertAudit(record(lou, REQUEST_LINK, machine1.link(), "COMPLETED"),
+                    record(lou, RESTRICTED_GRANT, restrictedGrant, "COMPLETED"));
+        } else {
+            assertAudit(record(lou, RESTRICTED_GRANT, restrictedGrant, "COMPLETED"));
+        }
+    }
+
+    @Test
+    void endsLaterLinksOfTheSameKindOnly() throws Exception {
+        var tomorrow = OffsetDateTime.now().plusDays(1).withNano(0);
+        endAt(REQUEST_LINK, machine1.link(), tomorrow);
+        var laterContact = link(machine1, camilleAtAtlas, "DESIGNATED_CONTACT", tomorrow);
+        var laterGrant = database.insert("restricted_grant",
+                rows.restrictedGrant(atlas, machine1.request(), laterContact, tomorrow));
+        var laterRequester = link(machine1, camilleAtAtlas, "REQUESTER", tomorrow);
+
+        remove(lou, REQUEST_LINK, machine1.link());
+
+        assertTrue(isRevoked(REQUEST_LINK, laterContact));
+        assertTrue(isRevoked(RESTRICTED_GRANT, laterGrant));
+        assertEquals(false, isRevoked(REQUEST_LINK, laterRequester));
+        assertEquals(4, audit(camille).size(), "two links and two restricted grants");
+    }
+
+    @Test
+    void endsALaterRestrictedGrantForTheSameLink() throws Exception {
+        var end = OffsetDateTime.parse("2099-01-01T00:00Z");
+        var later = database.insert("restricted_grant", rows.restrictedGrant(atlas, machine1.request(),
+                machine1.link(), end, end.plusYears(1)));
+
+        remove(lou, RESTRICTED_GRANT, restrictedGrant);
+
+        assertTrue(isRevoked(RESTRICTED_GRANT, later));
+        assertAudit(record(lou, RESTRICTED_GRANT, restrictedGrant, "COMPLETED"),
+                record(lou, RESTRICTED_GRANT, later, "COMPLETED"));
+    }
+
+    /** The update was sent while the request was ordinary. After a new approval, only a new update is shown. */
+    @Test
+    void showsOnlyANewUpdateAfterANewApproval() throws Exception {
+        database.insert("request_classification", row("customer_id", atlas,
+                "service_request_id", machine1.request(), "revision_number", 2, "classification", "RESTRICTED",
+                "changed_by_principal_id", nina.person(), "changed_at", JANUARY, "reason", "Synthetic reason"));
+        assertInstanceOf(CustomerStatus.Update.class, read(machine1), "readable before");
+
+        remove(lou, RESTRICTED_GRANT, restrictedGrant);
+        assertEquals(new CustomerStatus.NoAccess(), read(machine1));
+
+        // Starts at the database time, so it cannot overlap the grant that was just revoked.
+        database.execute("""
+                WITH approved AS (SELECT clock_timestamp() AS start_time),
+                approval AS (
+                    INSERT INTO maintenance.restricted_grant_approval (id, customer_id, service_request_id,
+                        request_relationship_id, applicant_principal_id, approver_principal_id, approved_at,
+                        approved_from, approved_until)
+                    SELECT gen_random_uuid(), customer_id, service_request_id, request_relationship_id,
+                        applicant_principal_id, approver_principal_id, start_time, start_time, approved_until
+                    FROM maintenance.restricted_grant_approval, approved WHERE request_relationship_id = ?
+                    RETURNING *)
+                INSERT INTO maintenance.restricted_grant (id, customer_id, service_request_id,
+                    request_relationship_id, approval_id, valid_from, valid_until)
+                SELECT gen_random_uuid(), customer_id, service_request_id, request_relationship_id, id,
+                    approved_from, approved_until
+                FROM approval""", machine1.link());
+        assertEquals(new CustomerStatus.NoUpdate(), read(machine1));
+
+        var publication = database.insert("publication", row("customer_id", atlas,
+                "service_request_id", machine1.request(), "revision_number", 2,
+                "author_principal_id", nina.person(), "published_at", JANUARY, "public_status", "New status"));
+        recipient(atlas, machine1.request(), publication, machine1.link());
+        assertEquals(new CustomerStatus.Update("New status", JANUARY, null), read(machine1));
+    }
+
+    @Test
+    void refusesAHolderWhoseMembershipWasRemoved() throws Exception {
+        remove(lou, MEMBERSHIP, rows.membership(nina.person(), atlas));
+
+        assertEquals(Outcome.REFUSED, remove(nina, SITE_GRANT, lyonGrant));
+
+        assertNothingRemoved();
+    }
+
     // Refusing ---------------------------------------------------------------------
 
     @ParameterizedTest
-    @CsvSource({"no mandate, SITE_GRANT", "no mandate, MACHINE_GRANT", "platform mandate only, SITE_GRANT",
+    @CsvSource({"no mandate, SITE_GRANT", "no mandate, MACHINE_GRANT", "no mandate, MEMBERSHIP",
+            "no mandate, REQUEST_LINK", "no mandate, RESTRICTED_GRANT", "platform mandate only, SITE_GRANT",
             "mandate for another customer, SITE_GRANT", "mandate revoked, SITE_GRANT",
             "person suspended, SITE_GRANT", "login suspended, SITE_GRANT"})
     void recordsARefusedAttempt(String problem, Target target) throws Exception {
@@ -249,8 +449,7 @@ class AccessRemovalDatabaseTest {
     @ParameterizedTest
     @EnumSource(Target.class)
     void refusesRemovingOnesOwnAccess(Target target) throws Exception {
-        database.insert("customer_mandate", row("customer_id", atlas, "principal_id", camille.person(),
-                "approved_by_principal_id", rows.person(), "valid_from", JANUARY));
+        mandate(atlas, camille, JANUARY, null);
 
         assertEquals(Outcome.REFUSED, remove(camille, target, grant(target)));
 
@@ -288,8 +487,9 @@ class AccessRemovalDatabaseTest {
         assertEquals(List.of(), audit(camille));
     }
 
-    @Test
-    void savesNothingWhenEligibilityCannotBeEnded() throws Exception {
+    @ParameterizedTest
+    @EnumSource(Target.class)
+    void savesNothingWhenEligibilityCannotBeEnded(Target target) throws Exception {
         var failing = new HookedSource(database.runtime()) {
             @Override
             String sql(String original) {
@@ -297,7 +497,24 @@ class AccessRemovalDatabaseTest {
             }
         };
 
-        assertThrows(DataAccessException.class, () -> remove(failing, lou, SITE_GRANT, lyonGrant));
+        assertThrows(DataAccessException.class, () -> remove(failing, lou, target, grant(target)));
+
+        assertNothingRemoved();
+        assertEquals(List.of(), audit(camille));
+    }
+
+    @ParameterizedTest
+    @EnumSource(Target.class)
+    void savesNothingWhenOneStepOfAMembershipRemovalFails(Target step) throws Exception {
+        mandate(atlas, camille, JANUARY, null);
+        var failing = new HookedSource(database.runtime()) {
+            @Override
+            String sql(String original) {
+                return original.replace("UPDATE " + table(step) + " SET", "UPDATE maintenance.missing_table SET");
+            }
+        };
+
+        assertThrows(DataAccessException.class, () -> remove(failing, lou, MEMBERSHIP, camilleAtAtlas));
 
         assertNothingRemoved();
         assertEquals(List.of(), audit(camille));
@@ -353,6 +570,42 @@ class AccessRemovalDatabaseTest {
 
     @Test
     void keepsTheFirstOfTwoRemovals() throws Exception {
+        assertEquals(List.of(Outcome.REVOKED, Outcome.ALREADY_REVOKED), removeTogether(
+                source -> remove(source, lou, SITE_GRANT, lyonGrant),
+                source -> remove(source, nina, SITE_GRANT, lyonGrant)));
+
+        assertEquals(3, audit(camille).size(), "one site and two machines, recorded once");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Target.class)
+    void changesNothingAfterAMembershipRemovalAtTheSameTime(Target second) throws Exception {
+        assertEquals(List.of(Outcome.REVOKED, Outcome.ALREADY_REVOKED), removeTogether(
+                source -> remove(source, lou, MEMBERSHIP, camilleAtAtlas),
+                source -> remove(source, nina, second, grant(second))));
+
+        assertEquals(10, audit(camille).size(), "every row once");
+        assertTrue(audit(camille).stream().allMatch(entry -> entry.startsWith(lou.person().toString())));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Target.class, mode = EnumSource.Mode.EXCLUDE, names = "MEMBERSHIP")
+    void removesTheRestWithTheMembershipAtTheSameTime(Target first) throws Exception {
+        assertEquals(List.of(Outcome.REVOKED, Outcome.REVOKED), removeTogether(
+                source -> remove(source, nina, first, grant(first)),
+                source -> remove(source, lou, MEMBERSHIP, camilleAtAtlas)));
+
+        assertEquals(10, audit(camille).size(), "every row once");
+        assertTrue(audit(camille).contains(record(nina, first, grant(first), "COMPLETED")), "kept from Nina");
+        assertTrue(audit(camille).contains(record(lou, MEMBERSHIP, camilleAtAtlas, "COMPLETED")));
+    }
+
+    private interface Removal {
+        Outcome run(DataSource source);
+    }
+
+    /** Holds the first removal just before its commit until the second one waits for it. */
+    private List<Outcome> removeTogether(Removal firstRemoval, Removal secondRemoval) throws Exception {
         var reachedCommit = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var firstSource = new HookedSource(database.runtime()) {
@@ -365,20 +618,18 @@ class AccessRemovalDatabaseTest {
         var secondSource = new HookedSource(database.runtime());
         try (var executor = Executors.newFixedThreadPool(2)) {
             try {
-                var first = executor.submit(() -> remove(firstSource, lou, SITE_GRANT, lyonGrant));
+                var first = executor.submit(() -> firstRemoval.run(firstSource));
                 assertTrue(reachedCommit.await(5, TimeUnit.SECONDS), "the first session should reach its commit");
-                var second = executor.submit(() -> remove(secondSource, nina, SITE_GRANT, lyonGrant));
+                var second = executor.submit(() -> secondRemoval.run(secondSource));
                 assertTrue(waitsFor(database, secondSource.opened.get(10, TimeUnit.SECONDS),
                         firstSource.opened.get(), second), "the second session should wait");
                 release.countDown();
 
-                assertEquals(Outcome.REVOKED, first.get(10, TimeUnit.SECONDS));
-                assertEquals(Outcome.ALREADY_REVOKED, second.get(10, TimeUnit.SECONDS));
+                return List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
             } finally {
                 release.countDown();
             }
         }
-        assertEquals(3, audit(camille).size(), "one site and two machines, recorded once");
     }
 
     @Test
@@ -428,10 +679,41 @@ class AccessRemovalDatabaseTest {
         }
     }
 
+    /** The first membership removal also ends the other person's mandate, so the second is refused. */
+    @Test
+    void letsOnlyOneOfTwoHoldersRemoveTheOther() throws Exception {
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            for (int round = 0; round < 20; round++) {
+                var one = login(rows.customerMandateHolder(atlas));
+                var two = login(rows.customerMandateHolder(atlas));
+                var oneAtAtlas = rows.membership(one.person(), atlas);
+                var twoAtAtlas = rows.membership(two.person(), atlas);
+                var start = new CyclicBarrier(2);
+                var first = executor.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return remove(one, MEMBERSHIP, twoAtAtlas);
+                });
+                var second = executor.submit(() -> {
+                    start.await(10, TimeUnit.SECONDS);
+                    return remove(two, MEMBERSHIP, oneAtAtlas);
+                });
+
+                assertEquals(Set.of(Outcome.REVOKED, Outcome.REFUSED),
+                        Set.copyOf(List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS))));
+            }
+        }
+    }
+
     // Helpers ------------------------------------------------------------------------
 
     private UUID grant(Target target) {
-        return target == SITE_GRANT ? lyonGrant : machine1.grant();
+        return switch (target) {
+            case MEMBERSHIP -> camilleAtAtlas;
+            case SITE_GRANT -> lyonGrant;
+            case MACHINE_GRANT -> machine1.grant();
+            case REQUEST_LINK -> machine1.link();
+            case RESTRICTED_GRANT -> restrictedGrant;
+        };
     }
 
     private Outcome remove(Account caller, Target target, UUID grant) {
@@ -452,9 +734,13 @@ class AccessRemovalDatabaseTest {
     }
 
     private void assertNothingRemoved() throws SQLException {
-        assertEquals(false, isRevoked(SITE_GRANT, lyonGrant));
-        assertEquals(false, isRevoked(MACHINE_GRANT, machine1.grant()));
+        for (var target : Target.values()) {
+            assertEquals(false, isRevoked(target, grant(target)), target.name());
+        }
         assertEquals(false, isRevoked(MACHINE_GRANT, machine2.grant()));
+        assertEquals(List.of(), database.query("""
+                SELECT id FROM maintenance.customer_mandate
+                WHERE principal_id = ? AND revoked_at IS NOT NULL""", camille.person()));
         assertTrue(isEligible(machine1.toCamille()));
         assertTrue(isEligible(machine2.toCamille()));
     }
@@ -474,13 +760,37 @@ class AccessRemovalDatabaseTest {
                 FROM maintenance.publication_recipient WHERE id = ?""", recipient).getFirst();
     }
 
+    private String revokedAt(Target target, UUID id) throws SQLException {
+        return database.query("SELECT revoked_at FROM " + table(target) + " WHERE id = ?", id).getFirst();
+    }
+
+    private boolean isMandateRevoked(UUID mandate) throws SQLException {
+        return database.query("SELECT (revoked_at IS NOT NULL)::text FROM maintenance.customer_mandate WHERE id = ?",
+                mandate).equals(List.of("true"));
+    }
+
     private static String table(Target target) {
-        return target == SITE_GRANT ? "maintenance.site_grant" : "maintenance.machine_grant";
+        return "maintenance." + switch (target) {
+            case MEMBERSHIP -> "membership";
+            case SITE_GRANT -> "site_grant";
+            case MACHINE_GRANT -> "machine_grant";
+            case REQUEST_LINK -> "request_relationship";
+            case RESTRICTED_GRANT -> "restricted_grant";
+        };
     }
 
     private String record(Account caller, Target target, UUID grant, String outcome) {
-        return String.join(" ", caller.person().toString(), "REVOKE_" + target, grant.toString(), "CUSTOMER",
+        return record(caller, "REVOKE_" + target, grant, outcome);
+    }
+
+    private String record(Account caller, String action, UUID target, String outcome) {
+        return String.join(" ", caller.person().toString(), action, target.toString(), "CUSTOMER",
                 atlas.toString(), "ROLE_CHANGED", outcome);
+    }
+
+    /** Exactly these records about Camille, in any order. */
+    private void assertAudit(String... expected) throws SQLException {
+        assertEquals(Stream.of(expected).sorted().toList(), audit(camille).stream().sorted().toList());
     }
 
     /** Every audit record about this person. Only the bootstrap login can read them. */
@@ -534,9 +844,27 @@ class AccessRemovalDatabaseTest {
         var publication = database.insert("publication", row("customer_id", customer, "service_request_id", request,
                 "revision_number", 1, "author_principal_id", nina.person(), "published_at", JANUARY,
                 "public_status", "Synthetic status"));
-        return new Machine(installation, grant, request, publication,
-                recipient(customer, request, publication, rows.contact(customer, request, camilleMembership)),
+        var link = rows.contact(customer, request, camilleMembership);
+        return new Machine(installation, grant, request, publication, link,
+                recipient(customer, request, publication, link),
                 recipient(customer, request, publication, rows.contact(customer, request, alexMembership)));
+    }
+
+    private UUID mandate(UUID customer, Account holder, OffsetDateTime from, OffsetDateTime until)
+            throws SQLException {
+        return database.insert("customer_mandate", row("customer_id", customer, "principal_id", holder.person(),
+                "approved_by_principal_id", rows.person(), "valid_from", from, "valid_until", until));
+    }
+
+    private UUID link(Machine machine, UUID membership, String kind, OffsetDateTime from) throws SQLException {
+        return database.insert("request_relationship", row("customer_id", atlas,
+                "service_request_id", machine.request(), "membership_id", membership, "kind", kind,
+                "valid_from", from));
+    }
+
+    /** From January until 2099. */
+    private UUID restrictedGrant(UUID customer, UUID request, UUID link) throws SQLException {
+        return database.insert("restricted_grant", rows.restrictedGrant(customer, request, link, JANUARY));
     }
 
     private UUID recipient(UUID customer, UUID request, UUID publication, UUID link) throws SQLException {

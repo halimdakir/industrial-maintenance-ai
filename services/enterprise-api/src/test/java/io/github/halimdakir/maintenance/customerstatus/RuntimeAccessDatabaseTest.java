@@ -28,8 +28,8 @@ class RuntimeAccessDatabaseTest {
                 "publication_recipient: customer_id, eligibility_ended_at, publication_id, request_relationship_id, "
                         + "service_request_id",
                 "request_classification: classification, customer_id, revision_number, service_request_id",
-                "request_relationship: customer_id, id, membership_id, revoked_at, service_request_id, valid_from, "
-                        + "valid_until",
+                "request_relationship: customer_id, id, kind, membership_id, revoked_at, service_request_id, "
+                        + "valid_from, valid_until",
                 "restricted_grant: active_period, customer_id, id, request_relationship_id, revoked_at, "
                         + "service_request_id",
                 "service_request: customer_id, id, installation_id, public_reference, site_id",
@@ -86,7 +86,7 @@ class RuntimeAccessDatabaseTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "SELECT withdrawal_reason FROM maintenance.publication",
-            "SELECT kind FROM maintenance.request_relationship",
+            "SELECT revoked_by_principal_id FROM maintenance.request_relationship",
             "SELECT id FROM maintenance.customer",
             "SELECT version FROM maintenance.flyway_schema_history",
             "INSERT INTO maintenance.principal DEFAULT VALUES",

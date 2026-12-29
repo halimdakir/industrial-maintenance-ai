@@ -9,6 +9,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,13 +18,21 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 
-/** Permanently removes site or machine access. The removal, its effects and its audit records are saved together. */
+/**
+ * Permanently removes a person's access at one customer. The removal, its effects and its audit records are
+ * saved together.
+ */
 public final class AccessRemoval {
 
     public enum Target {
+        /** Also revokes the person's grants, request links and mandates at the customer. */
+        MEMBERSHIP("maintenance.membership"),
         /** Also revokes the person's machine grants at the site. */
         SITE_GRANT("maintenance.site_grant"),
-        MACHINE_GRANT("maintenance.machine_grant");
+        MACHINE_GRANT("maintenance.machine_grant"),
+        /** Also revokes the restricted grants given through the link. */
+        REQUEST_LINK("maintenance.request_relationship"),
+        RESTRICTED_GRANT("maintenance.restricted_grant");
 
         private final String table;
 
@@ -36,7 +45,7 @@ public final class AccessRemoval {
         REVOKED,
         /** Nothing changed. The first person who revoked it stays recorded. */
         ALREADY_REVOKED,
-        /** The caller may not do this, or the grant does not exist. The answer does not reveal which. */
+        /** The caller may not do this, or the access does not exist. The answer does not reveal which. */
         REFUSED
     }
 
@@ -44,11 +53,28 @@ public final class AccessRemoval {
     private static final String ACTIVE = "ACTIVE";
     private static final int TIMEOUT_SECONDS = 10;
 
+    // Which rows of a table are revoked together. The customer is always checked too.
+    private static final String OF_THE_PERSON = """
+            membership_id IN (SELECT id FROM maintenance.membership
+                WHERE customer_id = :customer AND principal_id = :person)""";
+    private static final String SAME_SITE = "membership_id = :membership AND site_id = :site";
+    private static final String SAME_MACHINE = SAME_SITE + " AND installation_id = :installation";
+    /** A person can be both requester and contact. Those are two separate links. */
+    private static final String SAME_LINK = """
+            (membership_id, service_request_id, kind) = (
+                SELECT membership_id, service_request_id, kind FROM maintenance.request_relationship
+                WHERE id = :link)""";
+
     private record Login(UUID id, UUID person) {
     }
 
-    /** The installation is null for a site grant. */
-    private record Grant(UUID id, UUID customer, UUID membership, UUID site, UUID installation, UUID person) {
+    /** The access to remove. The site, installation and link are null when the target has none. */
+    private record Grant(UUID id, UUID customer, UUID person, UUID membership, UUID site, UUID installation,
+                         UUID link) {
+    }
+
+    /** One audit record is written for each. */
+    private record Revoked(String action, UUID id) {
     }
 
     /** The caller or the grant is null when unknown. */
@@ -73,11 +99,12 @@ public final class AccessRemoval {
     /**
      * Issuer and subject must come from a verified token and name the login the caller used.
      *
-     * <p>Grants of the same person for the same site or machine that start later are revoked too.
+     * <p>Later periods of the same access are revoked too. Expired access stays as it is, unless it was requested.
+     * Access that is already revoked, and updates that already ended, keep their original time.
      *
      * <p>A database failure is thrown as a Spring exception and never returned as an outcome. If the connection
-     * is lost during the commit, the caller cannot know whether it was saved. Trying again is safe: a grant
-     * that is already revoked does not change.
+     * is lost during the commit, the caller cannot know whether it was saved. Trying again is safe:
+     * access that is already revoked does not change.
      */
     public Outcome remove(String issuer, String subject, Target target, UUID grantId, Reason reason) {
         Objects.requireNonNull(target);
@@ -92,7 +119,7 @@ public final class AccessRemoval {
     }
 
     private Decision decide(String issuer, String subject, Target target, UUID grantId, Reason reason) {
-        // The application cannot change who owns a login or a grant, so both can be read before locking.
+        // The application cannot change who owns a login or some access, so both can be read before locking.
         var used = findLogin(issuer, subject);
         var found = findGrant(target, grantId);
         if (used.isEmpty() || found.isEmpty()) {
@@ -118,20 +145,91 @@ public final class AccessRemoval {
             return new Decision(Outcome.ALREADY_REVOKED, caller, grant);
         }
 
-        var revoked = revoke(target, grant, caller);
-        if (!revoked.contains(grantId)) {
-            throw new IllegalStateException("Expected the requested grant to be revoked");
+        var revoked = revokeWithDependents(target, grant, caller);
+        if (revoked.stream().noneMatch(one -> one.id().equals(grantId))) {
+            throw new IllegalStateException("Expected the requested access to be revoked");
         }
-        var machineGrants = target == Target.SITE_GRANT ? revoke(Target.MACHINE_GRANT, grant, caller) : List.<UUID>of();
-        endEligibility(target, grant);
-
-        revoked.forEach(id -> addAuditRecord(caller, grant, target, id, reason, "COMPLETED"));
-        machineGrants.forEach(id -> addAuditRecord(caller, grant, Target.MACHINE_GRANT, id, reason, "COMPLETED"));
+        revoked.forEach(one -> addAuditRecord(caller, grant, one.action(), one.id(), reason, "COMPLETED"));
         return new Decision(Outcome.REVOKED, caller, grant);
     }
 
+    /** Revokes the access and everything that depends on it, and ends the updates that needed it. */
+    private List<Revoked> revokeWithDependents(Target target, Grant grant, UUID caller) {
+        var revoked = new ArrayList<Revoked>();
+        switch (target) {
+            case MEMBERSHIP -> {
+                var mandatesBefore = mandatePeriods(grant);
+                revoked.addAll(revoke(Target.MEMBERSHIP, "principal_id = :person", grant, caller));
+                // The database has now revoked the mandates. Those whose period changed are the ones that ended.
+                var mandatesAfter = mandatePeriods(grant);
+                mandatesBefore.forEach((id, period) -> {
+                    if (!period.equals(mandatesAfter.get(id))) {
+                        revoked.add(new Revoked("REVOKE_CUSTOMER_MANDATE", id));
+                    }
+                });
+                revoked.addAll(revoke(Target.SITE_GRANT, OF_THE_PERSON, grant, caller));
+                revoked.addAll(revoke(Target.MACHINE_GRANT, OF_THE_PERSON, grant, caller));
+                revoked.addAll(revoke(Target.REQUEST_LINK, OF_THE_PERSON, grant, caller));
+                revoked.addAll(revoke(Target.RESTRICTED_GRANT, "request_relationship_id IN ("
+                        + "SELECT id FROM maintenance.request_relationship WHERE " + OF_THE_PERSON + ")",
+                        grant, caller));
+                endEveryUpdate(grant);
+            }
+            case SITE_GRANT -> {
+                revoked.addAll(revoke(Target.SITE_GRANT, SAME_SITE, grant, caller));
+                revoked.addAll(revoke(Target.MACHINE_GRANT, SAME_SITE, grant, caller));
+                endEligibility(target, grant);
+            }
+            case MACHINE_GRANT -> {
+                revoked.addAll(revoke(Target.MACHINE_GRANT, SAME_MACHINE, grant, caller));
+                endEligibility(target, grant);
+            }
+            case REQUEST_LINK -> {
+                var links = revoke(Target.REQUEST_LINK, SAME_LINK, grant, caller);
+                revoked.addAll(links);
+                for (var link : links) {
+                    revoked.addAll(revokeRestrictedGrants(link.id(), grant, caller));
+                    endUpdatesSentThrough(link.id(), grant);
+                }
+            }
+            case RESTRICTED_GRANT -> {
+                revoked.addAll(revokeRestrictedGrants(grant.link(), grant, caller));
+                endUpdatesSentThrough(grant.link(), grant);
+            }
+        }
+        return revoked;
+    }
+
     /**
-     * Ends every update sent to this person that needed the revoked access, and leaves all others alone.
+     * After a membership is revoked: ends every update sent to this person at this customer, whatever the
+     * request or link. Updates sent to other people, or to this person at another customer, stay.
+     */
+    private void endEveryUpdate(Grant grant) {
+        jdbc.sql("""
+                        UPDATE maintenance.publication_recipient
+                        SET eligibility_ended_at = clock_timestamp()
+                        WHERE customer_id = :customer AND eligibility_ended_at IS NULL
+                          AND request_relationship_id IN (
+                              SELECT id FROM maintenance.request_relationship
+                              WHERE customer_id = :customer AND %s)""".formatted(OF_THE_PERSON))
+                .param("customer", grant.customer()).param("person", grant.person()).update();
+    }
+
+    /**
+     * After a link or restricted grant is revoked: ends the updates sent through that link only. If the person
+     * is both requester and contact, updates sent through the other link stay.
+     */
+    private void endUpdatesSentThrough(UUID link, Grant grant) {
+        jdbc.sql("""
+                        UPDATE maintenance.publication_recipient
+                        SET eligibility_ended_at = clock_timestamp()
+                        WHERE customer_id = :customer AND eligibility_ended_at IS NULL
+                          AND request_relationship_id = :link""")
+                .param("customer", grant.customer()).param("link", link).update();
+    }
+
+    /**
+     * After a site or machine grant is revoked: ends every update sent to this person that needed the access.
      *
      * <p>Revoked site access ends their updates about any machine at that site. Revoked machine access ends only
      * their updates about that machine. Updates sent to other people stay, even about the same request.
@@ -165,16 +263,30 @@ public final class AccessRemoval {
                 .optional();
     }
 
-    private Optional<Grant> findGrant(Target target, UUID grantId) {
-        var installation = target == Target.MACHINE_GRANT ? "g.installation_id" : "CAST(NULL AS uuid)";
-        return jdbc.sql("SELECT g.customer_id, g.membership_id, g.site_id, " + installation + ", m.principal_id"
-                        + " FROM " + target.table + " g"
-                        + " JOIN maintenance.membership m ON m.customer_id = g.customer_id AND m.id = g.membership_id"
-                        + " WHERE g.id = :grant")
-                .param("grant", grantId)
-                .query((row, number) -> new Grant(grantId, row.getObject(1, UUID.class),
-                        row.getObject(2, UUID.class), row.getObject(3, UUID.class), row.getObject(4, UUID.class),
-                        row.getObject(5, UUID.class)))
+    private Optional<Grant> findGrant(Target target, UUID id) {
+        // The site, the installation and the link, then where to find them.
+        var source = switch (target) {
+            case MEMBERSHIP -> "NULL::uuid, NULL::uuid, NULL::uuid FROM maintenance.membership m WHERE m.id = :id";
+            case SITE_GRANT -> "g.site_id, NULL::uuid, NULL::uuid FROM maintenance.site_grant g"
+                    + " JOIN maintenance.membership m ON m.customer_id = g.customer_id AND m.id = g.membership_id"
+                    + " WHERE g.id = :id";
+            case MACHINE_GRANT -> "g.site_id, g.installation_id, NULL::uuid FROM maintenance.machine_grant g"
+                    + " JOIN maintenance.membership m ON m.customer_id = g.customer_id AND m.id = g.membership_id"
+                    + " WHERE g.id = :id";
+            case REQUEST_LINK -> "NULL::uuid, NULL::uuid, l.id FROM maintenance.request_relationship l"
+                    + " JOIN maintenance.membership m ON m.customer_id = l.customer_id AND m.id = l.membership_id"
+                    + " WHERE l.id = :id";
+            case RESTRICTED_GRANT -> "NULL::uuid, NULL::uuid, l.id FROM maintenance.restricted_grant g"
+                    + " JOIN maintenance.request_relationship l"
+                    + " ON l.customer_id = g.customer_id AND l.id = g.request_relationship_id"
+                    + " JOIN maintenance.membership m ON m.customer_id = l.customer_id AND m.id = l.membership_id"
+                    + " WHERE g.id = :id";
+        };
+        return jdbc.sql("SELECT m.customer_id, m.principal_id, m.id, " + source)
+                .param("id", id)
+                .query((row, number) -> new Grant(id, row.getObject(1, UUID.class), row.getObject(2, UUID.class),
+                        row.getObject(3, UUID.class), row.getObject(4, UUID.class), row.getObject(5, UUID.class),
+                        row.getObject(6, UUID.class)))
                 .optional();
     }
 
@@ -209,28 +321,53 @@ public final class AccessRemoval {
                 .param("grant", grantId).query(Boolean.class).single();
     }
 
-    /**
-     * Revokes the requested grant and the current and future ones for the same place. Other expired grants stay
-     * as they are. For a site grant, the machine table is searched by site. The database checks the caller again.
-     */
-    private List<UUID> revoke(Target table, Grant grant, UUID caller) {
-        var sameMachine = grant.installation() == null ? "" : " AND installation_id = :installation";
-        var update = jdbc.sql("UPDATE " + table.table
-                        + " SET revoked_at = clock_timestamp(), revoked_by_principal_id = :caller"
-                        + " WHERE customer_id = :customer AND membership_id = :membership AND site_id = :site"
-                        + sameMachine
-                        + " AND revoked_at IS NULL"
-                        + " AND (id = :grant OR valid_until IS NULL OR valid_until > clock_timestamp())"
-                        + " RETURNING id")
-                .param("caller", caller).param("customer", grant.customer()).param("membership", grant.membership())
-                .param("site", grant.site()).param("grant", grant.id());
-        if (grant.installation() != null) {
-            update = update.param("installation", grant.installation());
-        }
-        return update.query(UUID.class).list();
+    /** The person's mandates at this customer, each with the period in which it applies. */
+    private Map<UUID, String> mandatePeriods(Grant grant) {
+        var periods = new HashMap<UUID, String>();
+        jdbc.sql("""
+                        SELECT id, active_period::text FROM maintenance.customer_mandate
+                        WHERE principal_id = :person AND customer_id = :customer""")
+                .param("person", grant.person()).param("customer", grant.customer())
+                .query(row -> {
+                    periods.put(row.getObject(1, UUID.class), row.getString(2));
+                });
+        return periods;
     }
 
-    private void addAuditRecord(UUID caller, Grant grant, Target target, UUID grantId, Reason reason,
+    private List<Revoked> revokeRestrictedGrants(UUID link, Grant grant, UUID caller) {
+        var throughLink = new Grant(grant.id(), grant.customer(), grant.person(), grant.membership(), grant.site(),
+                grant.installation(), link);
+        return revoke(Target.RESTRICTED_GRANT, "request_relationship_id = :link", throughLink, caller);
+    }
+
+    /**
+     * Revokes the requested row, and the current and future ones in the same scope. Other expired rows stay as
+     * they are. The database checks the caller again.
+     */
+    private List<Revoked> revoke(Target table, String scope, Grant grant, UUID caller) {
+        // The application may not read valid_until here. Before a revocation the period ends at the same time.
+        var end = table == Target.RESTRICTED_GRANT ? "upper(active_period)" : "valid_until";
+        var parameters = new HashMap<String, Object>();
+        parameters.put("caller", caller);
+        parameters.put("requested", grant.id());
+        parameters.put("customer", grant.customer());
+        parameters.put("person", grant.person());
+        parameters.put("membership", grant.membership());
+        parameters.put("site", grant.site());
+        parameters.put("installation", grant.installation());
+        parameters.put("link", grant.link());
+        return jdbc.sql("UPDATE " + table.table
+                        + " SET revoked_at = clock_timestamp(), revoked_by_principal_id = :caller"
+                        + " WHERE customer_id = :customer AND " + scope
+                        + " AND revoked_at IS NULL"
+                        + " AND (id = :requested OR " + end + " IS NULL OR " + end + " > clock_timestamp())"
+                        + " RETURNING id")
+                .params(parameters)
+                .query((row, number) -> new Revoked("REVOKE_" + table, row.getObject(1, UUID.class)))
+                .list();
+    }
+
+    private void addAuditRecord(UUID caller, Grant grant, String action, UUID targetId, Reason reason,
                                 String outcome) {
         int added = jdbc.sql("""
                         INSERT INTO maintenance_audit.audit_record (id, actor_principal_id, affected_principal_id,
@@ -238,7 +375,7 @@ public final class AccessRemoval {
                         VALUES (:id, :actor, :affected, :action, :target, 'CUSTOMER', :customer, :reason,
                             :outcome)""")
                 .param("id", UUID.randomUUID()).param("actor", caller).param("affected", grant.person())
-                .param("action", "REVOKE_" + target).param("target", grantId).param("customer", grant.customer())
+                .param("action", action).param("target", targetId).param("customer", grant.customer())
                 .param("reason", reason.name()).param("outcome", outcome).update();
         if (added != 1) {
             throw new IllegalStateException("Expected one audit record");
@@ -250,10 +387,10 @@ public final class AccessRemoval {
         if (decision.caller() == null || decision.grant() == null) {
             // The audit table needs both people. No login details here, because they identify a person.
             LOG.warn("Refused REVOKE_{} without an audit record: unknown {}", target,
-                    decision.caller() == null ? "caller" : "grant");
+                    decision.caller() == null ? "caller" : "access");
             return;
         }
         newTransaction.executeWithoutResult(transaction -> addAuditRecord(decision.caller(), decision.grant(),
-                target, decision.grant().id(), reason, "REFUSED"));
+                "REVOKE_" + target, decision.grant().id(), reason, "REFUSED"));
     }
 }

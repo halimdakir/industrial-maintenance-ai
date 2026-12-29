@@ -26,7 +26,7 @@ import org.testcontainers.utility.MountableFile;
 /** A disposable PostgreSQL with the real roles. Data stays in memory and passwords are random. */
 final class MaintenancePostgres implements AutoCloseable {
 
-    static final String LATEST = "12";
+    static final String LATEST = "13";
 
     /** postgres:18.7-trixie, the image used by infra/postgres/compose.yaml. */
     private static final DockerImageName IMAGE = DockerImageName.parse(
