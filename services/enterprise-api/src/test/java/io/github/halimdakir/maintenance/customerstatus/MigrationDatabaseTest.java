@@ -12,8 +12,8 @@ import org.junit.jupiter.api.Test;
 
 class MigrationDatabaseTest {
 
-    private static final List<String> TABLES = List.of("customer", "identity_binding", "installation", "machine",
-            "machine_grant", "membership", "platform_mandate", "principal", "publication", "publication_recipient",
+    private static final List<String> TABLES = List.of("customer", "customer_mandate", "identity_binding", "installation",
+            "machine", "machine_grant", "membership", "platform_mandate", "principal", "publication", "publication_recipient",
             "request_classification", "request_relationship", "restricted_grant", "restricted_grant_approval",
             "service_request", "site", "site_grant");
 
@@ -46,12 +46,12 @@ class MigrationDatabaseTest {
         try (var database = MaintenancePostgres.start()) {
             database.provisionExtensions();
 
-            assertEquals(8, database.flyway(MaintenancePostgres.LATEST).migrate().migrationsExecuted);
+            assertEquals(9, database.flyway(MaintenancePostgres.LATEST).migrate().migrationsExecuted);
             assertEquals(0, database.flyway(MaintenancePostgres.LATEST).migrate().migrationsExecuted);
 
             assertEquals(TABLES, tables(database));
             assertEquals(List.of("1:true", "2:true", "3:true", "4:true", "5:true", "6:true",
-                    "7:true", "8:true"), history(database));
+                    "7:true", "8:true", "9:true"), history(database));
         }
     }
 
@@ -79,6 +79,8 @@ class MigrationDatabaseTest {
             var recipient = database.insert("publication_recipient", row("customer_id", customer,
                     "service_request_id", request, "publication_id", publication,
                     "request_relationship_id", contact));
+            var siteGrant = database.insert("site_grant", row("customer_id", customer, "membership_id", membership,
+                    "site_id", rows.site(customer), "valid_from", JANUARY));
 
             database.flyway(MaintenancePostgres.LATEST).migrate();
 
@@ -87,6 +89,9 @@ class MigrationDatabaseTest {
             assertEquals(List.of(recipient.toString()), database.query(
                     "SELECT id FROM maintenance.publication_recipient WHERE eligibility_ended_at IS NULL"));
             assertEquals(List.of(membership.toString()), database.query("SELECT id FROM maintenance.membership"));
+            assertEquals(List.of(siteGrant.toString()), database.query("""
+                    SELECT id FROM maintenance.site_grant
+                    WHERE revoked_at IS NULL AND active_period @> clock_timestamp()"""));
             assertEquals(List.of(suspended.toString()), database.query("""
                     SELECT id FROM maintenance.principal
                     WHERE status = 'SUSPENDED' AND suspended_by_principal_id IS NULL"""));

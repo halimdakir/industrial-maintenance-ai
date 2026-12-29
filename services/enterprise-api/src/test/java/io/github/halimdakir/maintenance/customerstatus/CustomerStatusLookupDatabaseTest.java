@@ -75,7 +75,8 @@ class CustomerStatusLookupDatabaseTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"person suspended", "login suspended", "membership ended", "contact link ended",
-            "site access ended", "machine access ended", "machine moved away", "request unclassified",
+            "site access ended", "machine access ended", "site access revoked", "machine access revoked",
+            "machine moved away", "request unclassified",
             "request restricted"})
     void hidesTheRequestWhenOneConditionIsMissing(String change) throws Exception {
         address(publish(1, null), atAtlas.contactLink());
@@ -92,6 +93,8 @@ class CustomerStatusLookupDatabaseTest {
             case "contact link ended" -> setPeriod("request_relationship", atAtlas.contactLink(), JANUARY, MARCH);
             case "site access ended" -> setPeriod("site_grant", atAtlas.siteGrant(), JANUARY, MARCH);
             case "machine access ended" -> setPeriod("machine_grant", atAtlas.machineGrant(), JANUARY, MARCH);
+            case "site access revoked" -> revoke("site_grant", atAtlas.siteGrant());
+            case "machine access revoked" -> revoke("machine_grant", atAtlas.machineGrant());
             case "machine moved away" -> setPeriod("installation", atAtlas.installation(), JANUARY, MARCH);
             case "request unclassified" -> database.execute(
                     "DELETE FROM maintenance.request_classification WHERE service_request_id = ?", atAtlas.request());
@@ -195,6 +198,15 @@ class CustomerStatusLookupDatabaseTest {
         assertEquals(NO_ACCESS, findAfter(now -> setPeriod(table, id, JANUARY, now)), "ends now");
         assertEquals(NO_UPDATE, findAfter(now -> setPeriod(table, id, JANUARY, now.plus(microsecond))),
                 "ends 1 microsecond later");
+    }
+
+    /** The read has an earlier time than the revocation, but the revocation is already committed. */
+    @ParameterizedTest
+    @ValueSource(strings = {"site_grant", "machine_grant"})
+    void refusesAGrantRevokedAfterTheReadStarted(String table) {
+        var grant = table.equals("site_grant") ? atAtlas.siteGrant() : atAtlas.machineGrant();
+
+        assertEquals(NO_ACCESS, findAfter(now -> revoke(table, grant)));
     }
 
     // Failures --------------------------------------------------------------------
@@ -481,6 +493,10 @@ class CustomerStatusLookupDatabaseTest {
     private void endEligibility(UUID recipient) throws SQLException {
         database.execute("UPDATE maintenance.publication_recipient SET eligibility_ended_at = ? WHERE id = ?",
                 FEBRUARY, recipient);
+    }
+
+    private void revoke(String table, UUID grant) throws SQLException {
+        database.execute("UPDATE maintenance." + table + " SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?", grant);
     }
 
     private void setPeriod(String table, UUID id, OffsetDateTime from, OffsetDateTime until) throws SQLException {

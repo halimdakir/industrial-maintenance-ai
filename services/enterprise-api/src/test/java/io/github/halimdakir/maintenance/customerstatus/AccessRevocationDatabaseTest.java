@@ -1,0 +1,234 @@
+package io.github.halimdakir.maintenance.customerstatus;
+
+import static io.github.halimdakir.maintenance.customerstatus.Refusals.CHECK;
+import static io.github.halimdakir.maintenance.customerstatus.Refusals.OVERLAP;
+import static io.github.halimdakir.maintenance.customerstatus.Refusals.assertRefused;
+import static io.github.halimdakir.maintenance.customerstatus.Refusals.waitsFor;
+import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.APRIL;
+import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.FEBRUARY;
+import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.JANUARY;
+import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.MARCH;
+import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.row;
+import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.with;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/** Camille has access to one ATLAS site and one machine there. Lou may hold a mandate for ATLAS. */
+class AccessRevocationDatabaseTest {
+
+    private MaintenancePostgres database;
+    private SyntheticRows rows;
+    private UUID atlas;
+    private UUID membership;
+    private UUID site;
+    private UUID installation;
+    private UUID lou;
+    private UUID manager;
+
+    @BeforeEach
+    void addPeopleAndPlaces() throws Exception {
+        database = MaintenancePostgres.shared();
+        rows = new SyntheticRows(database);
+        atlas = rows.customer("ATLAS");
+        membership = rows.membership(rows.person(), atlas);
+        site = rows.site(atlas);
+        installation = rows.installation(atlas, site);
+        lou = rows.person();
+        manager = rows.person();
+    }
+
+    // Site and machine grants --------------------------------------------------------
+
+    @ParameterizedTest
+    @ValueSource(strings = {"site_grant", "machine_grant"})
+    void setsTheRevocationTimeItself(String table) throws Exception {
+        var grant = database.insert(table, grant(table));
+
+        assertEquals(1, asApplication(revoke(table), JANUARY, grant));
+
+        assertEquals(List.of("true"), database.query("""
+                SELECT (revoked_at BETWEEN clock_timestamp() - interval '1 minute' AND clock_timestamp()
+                    AND upper(active_period) = revoked_at)::text
+                FROM maintenance.%s WHERE id = ?""".formatted(table), grant));
+    }
+
+    /** The rule applies to the owner role too. */
+    @ParameterizedTest
+    @ValueSource(strings = {"site_grant", "machine_grant"})
+    void keepsARevocation(String table) throws Exception {
+        var grant = database.insert(table, grant(table));
+        asApplication(revoke(table), MARCH, grant);
+
+        for (var value : new OffsetDateTime[] {null, APRIL}) {
+            assertRefused(CHECK, table + "_stays_revoked", () -> asApplication(revoke(table), value, grant));
+            assertRefused(CHECK, table + "_stays_revoked", () -> database.execute(revoke(table), value, grant));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"site_grant", "machine_grant"})
+    void allowsANewGrantOnlyAfterTheRevocation(String table) throws Exception {
+        var grant = database.insert(table, grant(table));
+        asApplication(revoke(table), MARCH, grant);
+
+        assertRefused(OVERLAP, table + "_no_overlap", () -> database.insert(table, grant(table)));
+        assertDoesNotThrow(() -> database.insert(table,
+                with(grant(table), "valid_from", OffsetDateTime.now().plusMinutes(1))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"site_grant", "machine_grant"})
+    void neverStartsAFutureGrantThatWasRevoked(String table) throws Exception {
+        var future = database.insert(table, with(grant(table), "valid_from", OffsetDateTime.now().plusDays(1)));
+
+        asApplication(revoke(table), MARCH, future);
+
+        assertEquals(List.of("true"), database.query(
+                "SELECT isempty(active_period)::text FROM maintenance." + table + " WHERE id = ?", future));
+    }
+
+    // Updates already sent -------------------------------------------------------------
+
+    @Test
+    void endsEligibilityOnceWithItsOwnTime() throws Exception {
+        var request = rows.request(atlas, site, installation);
+        var publication = database.insert("publication", row("customer_id", atlas, "service_request_id", request,
+                "revision_number", 1, "author_principal_id", manager, "published_at", JANUARY,
+                "public_status", "Synthetic status"));
+        var recipient = database.insert("publication_recipient", row("customer_id", atlas,
+                "service_request_id", request, "publication_id", publication,
+                "request_relationship_id", rows.contact(atlas, request, membership)));
+        var end = "UPDATE maintenance.publication_recipient SET eligibility_ended_at = ? WHERE publication_id = ?";
+
+        assertEquals(1, asApplication(end, JANUARY, publication));
+
+        assertEquals(List.of("true"), database.query("""
+                SELECT (eligibility_ended_at > clock_timestamp() - interval '1 minute')::text
+                FROM maintenance.publication_recipient WHERE id = ?""", recipient));
+        assertRefused(CHECK, "publication_recipient_stays_ended", () -> asApplication(end, null, publication));
+    }
+
+    // The mandate --------------------------------------------------------------------
+
+    @Test
+    void refusesApprovingOnesOwnMandate() {
+        assertRefused(CHECK, "customer_mandate_independent", () -> database.insert("customer_mandate",
+                with(mandate(), "approved_by_principal_id", lou)));
+    }
+
+    @Test
+    void refusesAMandateThatEndsBeforeItStarts() {
+        assertRefused(CHECK, "customer_mandate_period_check", () -> database.insert("customer_mandate",
+                with(with(mandate(), "valid_from", FEBRUARY), "valid_until", JANUARY)));
+    }
+
+    @Test
+    void allowsOneMandateAtATimeForEachCustomer() throws Exception {
+        database.insert("customer_mandate", with(mandate(), "revoked_at", MARCH));
+
+        assertRefused(OVERLAP, "customer_mandate_no_overlap", () -> database.insert("customer_mandate",
+                with(mandate(), "valid_from", FEBRUARY)));
+        assertDoesNotThrow(() -> database.insert("customer_mandate", with(mandate(), "valid_from", MARCH)));
+        assertDoesNotThrow(() -> database.insert("customer_mandate",
+                with(mandate(), "customer_id", rows.customer("BOREAL"))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"customer_id", "principal_id", "approved_by_principal_id", "valid_from", "valid_until"})
+    void refusesChangingAnApprovedMandate(String column) throws Exception {
+        var mandate = database.insert("customer_mandate", with(mandate(), "valid_until", MARCH));
+        Object value = switch (column) {
+            case "customer_id" -> rows.customer("BOREAL");
+            case "principal_id", "approved_by_principal_id" -> rows.person();
+            default -> FEBRUARY;
+        };
+
+        assertRefused(CHECK, "customer_mandate_only_revoked", () -> database.execute(
+                "UPDATE maintenance.customer_mandate SET " + column + " = ? WHERE id = ?", value, mandate));
+    }
+
+    @Test
+    void keepsARevokedMandate() throws Exception {
+        var mandate = database.insert("customer_mandate", mandate());
+        database.execute(revoke("customer_mandate"), MARCH, mandate);
+
+        for (var value : new OffsetDateTime[] {null, APRIL}) {
+            assertRefused(CHECK, "customer_mandate_only_revoked",
+                    () -> database.execute(revoke("customer_mandate"), value, mandate));
+        }
+    }
+
+    @Test
+    void refusesDeletingAMandate() throws Exception {
+        var mandate = database.insert("customer_mandate", mandate());
+
+        assertRefused(CHECK, "customer_mandate_only_revoked", () -> database.execute(
+                "DELETE FROM maintenance.customer_mandate WHERE id = ?", mandate));
+    }
+
+    /** The application locks the holder before it checks the mandate, so the mandate cannot end in between. */
+    @Test
+    void waitsWithRevokingAMandateThatIsInUse() throws Exception {
+        var mandate = database.insert("customer_mandate", mandate());
+        try (var executor = Executors.newSingleThreadExecutor();
+             var revoking = database.owner().getConnection();
+             var application = database.runtime().getConnection()) {
+            application.setAutoCommit(false);
+            assertEquals(List.of(lou.toString()), MaintenancePostgres.query(application,
+                    "SELECT id FROM maintenance.principal WHERE id = ? FOR NO KEY UPDATE", lou));
+            var waiting = executor.submit(() -> update(revoking, revoke("customer_mandate"), MARCH, mandate));
+
+            assertTrue(waitsFor(database, revoking, application, waiting), "the revocation should wait");
+            application.commit();
+
+            assertEquals(1, waiting.get(10, TimeUnit.SECONDS));
+        }
+    }
+
+    // Helpers ------------------------------------------------------------------------
+
+    /** From January, with no end. */
+    private Map<String, Object> grant(String table) {
+        var grant = row("customer_id", atlas, "membership_id", membership, "site_id", site, "valid_from", JANUARY);
+        return table.equals("machine_grant") ? with(grant, "installation_id", installation) : grant;
+    }
+
+    /** For Lou at ATLAS from January, with no end. */
+    private Map<String, Object> mandate() {
+        return row("customer_id", atlas, "principal_id", lou, "approved_by_principal_id", manager,
+                "valid_from", JANUARY);
+    }
+
+    private static String revoke(String table) {
+        return "UPDATE maintenance." + table + " SET revoked_at = ? WHERE id = ?";
+    }
+
+    private int asApplication(String sql, Object... values) throws SQLException {
+        try (var connection = database.runtime().getConnection()) {
+            return update(connection, sql, values);
+        }
+    }
+
+    private static int update(Connection connection, String sql, Object... values) throws SQLException {
+        try (var statement = connection.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) {
+                statement.setObject(i + 1, values[i]);
+            }
+            return statement.executeUpdate();
+        }
+    }
+}

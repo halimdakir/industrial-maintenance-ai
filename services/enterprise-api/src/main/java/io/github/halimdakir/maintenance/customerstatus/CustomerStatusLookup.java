@@ -56,12 +56,15 @@ final class CustomerStatusLookup {
                   AND EXISTS (
                       SELECT 1 FROM maintenance.site_grant sg
                       WHERE sg.customer_id = m.customer_id AND sg.membership_id = m.id AND sg.site_id = sr.site_id
+                        -- Refused even if this transaction started before the revocation.
+                        AND sg.revoked_at IS NULL
                         AND sg.valid_from <= CURRENT_TIMESTAMP
                         AND (sg.valid_until IS NULL OR sg.valid_until > CURRENT_TIMESTAMP))
                   AND EXISTS (
                       SELECT 1 FROM maintenance.machine_grant mg
                       WHERE mg.customer_id = m.customer_id AND mg.membership_id = m.id
                         AND mg.site_id = sr.site_id AND mg.installation_id = sr.installation_id
+                        AND mg.revoked_at IS NULL
                         AND mg.valid_from <= CURRENT_TIMESTAMP
                         AND (mg.valid_until IS NULL OR mg.valid_until > CURRENT_TIMESTAMP))
             ),

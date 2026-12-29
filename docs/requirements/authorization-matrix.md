@@ -71,9 +71,9 @@ flowchart TD
 
 ## Grant ownership and lifecycle
 
-**Approved constraints.** Membership administration stays within delegated customer boundaries. Provider access requires explicit assignment. Customer maintenance management and the provider service manager coordinate classification. A restricted grant requires an authorized customer maintenance manager independent of both applicant and beneficiary, including across linked accounts. [ADR-0004](../decisions/0004-identity-and-tenancy.md#business-persistence) confirms this approver role. Other mandates and review deadlines remain open.
+**Approved constraints.** Membership administration stays within delegated customer boundaries. Provider access requires explicit assignment. Customer maintenance management and the provider service manager coordinate classification. A restricted grant requires an authorized customer maintenance manager independent of both applicant and beneficiary, including across linked accounts. [ADR-0004](../decisions/0004-identity-and-tenancy.md#business-persistence) confirms this approver role. The [mandates to suspend or remove access](#mandates-to-suspend-or-remove-access) are approved for the pilot. Other mandates and review deadlines remain open.
 
-**Proposed ownership.** The approving authority below also reviews, suspends and revokes within its own scope. The initiator can request early removal. A beneficiary cannot approve their own access. Applying this last restriction beyond restricted grants is a proposed safeguard.
+**Proposed ownership.** The approving authority below also reviews and requests removal within its own scope. Removing access requires a mandate. The initiator can request early removal. A beneficiary cannot approve their own access. Applying this last restriction beyond restricted grants is a proposed safeguard.
 
 | Authority being granted | Requested or evidenced by | Approval and review owner | Scope ends on |
 |---|---|---|---|
@@ -89,15 +89,29 @@ flowchart TD
 
 1. **Request.** Identify beneficiary, customer, specific resource, operation, reason, start, end and requester. A pending request gives no access. Record an explicit review date for open-ended authority. Record classification separately. Hold disclosure if classification cannot be established.
 2. **Decide.** Java checks the approver's current mandate and separation of duties against the person, including linked accounts. Record approval or rejection against the exact request version. A material change requires fresh approval.
-3. **Activate.** Java rechecks prerequisites and authority at activation. Use an inclusive start and exclusive end. Prevent duplicate active grants for the same scope. A denied, suspended, expired or revoked grant cannot authorize a read.
-4. **Review and end.** Review on role, site, employment, classification or assignment changes and at a recorded review date. Suspend overdue access. Enforce expiry on each read even if cleanup has not run. Record who changed what, when and why. End dependent rights together. Preserve unrelated grants and earlier authorship.
-5. **Restore.** Issue new decisions for ended grants. Require explicit review to lift a temporary hold. Rejoining never reactivates an old membership. Re-evaluate [publication visibility](../architecture/identity-and-tenancy.md#publication-visibility) before any disclosure or retry.
+3. **Activate.** Java rechecks prerequisites and authority at activation. Use an inclusive start and exclusive end. Prevent duplicate active grants for the same scope. A denied, expired or revoked grant cannot authorize a read, and neither can a suspended login or person.
+4. **Review and end.** Review on role, site, employment, classification or assignment changes and at a recorded review date. Revoke overdue access. Enforce expiry on each read even if cleanup has not run. Record who changed what, when and why. End dependent rights together. Preserve unrelated grants and earlier authorship.
+5. **Restore.** Issue new decisions for ended grants. A revoked grant never returns. Only a login or a person can be suspended temporarily. Require a review by someone other than the person who suspended it before reactivation. Rejoining never reactivates an old membership. Re-evaluate [publication visibility](../architecture/identity-and-tenancy.md#publication-visibility) before any disclosure or retry.
+
+### Mandates to suspend or remove access
+
+**Approved by the project owner on 2026-12-27.** Each mandate names one person. Nobody approves their own mandate or acts on their own access. A mandate never allows creating, extending or restoring access.
+
+| Mandate | Holder | Named by | Allows |
+|---|---|---|---|
+| Platform | Provider manager | Managing director | Suspend a login or a person across all customers |
+| Customer | Customer administrator or provider service manager | Customer maintenance manager | Permanently remove access at that customer only |
+
+- Keep at least three platform mandate holders. Having fewer never blocks a suspension.
+- A platform mandate does not allow removing access at a customer. That requires a mandate for the customer.
+- Revoking site access also revokes that person's machine access at the site. Current and future grants end together.
+- The database cannot check a holder's job or the role of the person who named them. Verify both before recording a mandate.
 
 ### Proposed pilot safeguards
 
 - **First administrator.** A customer representative named in the signed service agreement nominates the administrator. An assigned provider service manager verifies the representative's mandate through a previously established channel independent of the nomination. Verify the nominee's identity separately. Require the customer maintenance manager's documented approval under the agreement before activation. Record the evidence reference, customer, delegation limits and decision. Keep the nominee, nominator and verifier distinct. The nominee cannot approve the delegation. Neither an email domain nor platform administration is sufficient.
 - **Restricted cases.** A separate authorized customer maintenance manager must approve the exact beneficiary, case, operation and validity period. Check that the approver is neither the person applying nor the beneficiary, including across linked accounts. Classification alone grants nothing. If no independent approver is available, keep the request pending and withhold access.
-- **Emergency revocation.** A customer administrator or provider service manager with explicit emergency authority may immediately remove access within their delegated scope. This authority cannot create, expand or restore access. Commit the removal, dependent invalidations and mandatory audit record together. Record actor, affected principal, customer, scope, reason, time and outcome. Log denied attempts separately. If the transaction fails, report failure and escalate for containment. Notify the affected authority owner and require independent follow-up review. Restoration follows the ordinary approval process.
+- **Emergency revocation.** A customer mandate holder may immediately remove access at that customer. Commit the removal, dependent invalidations and mandatory audit record together. Record actor, affected principal, customer, scope, reason, time and outcome. Log denied attempts separately. If the transaction fails, report failure and escalate for containment. Notify the affected authority owner and require independent follow-up review. Restoration follows the ordinary approval process.
 
 ## Access checks for the pilot
 
@@ -117,7 +131,7 @@ Use the same [two-visit request](breakdown-workflow.md#work-order-and-repeat-vis
 | Question | Proposed decision owners |
 |---|---|
 | Which onboarding evidence and fallback verification channels are acceptable? | Customer representative and provider service manager |
-| Who receives emergency authority, reviews each use and sets the review deadline and audit retention? | Customer maintenance manager and service manager |
+| Who reviews each use of a mandate and sets the review deadline and audit retention? | Customer maintenance manager and service manager |
 | Who confirms the proposed grant owners, temporary delegates and review deadlines? | Customer maintenance manager and service manager |
 | Which cases are restricted, and what additional checks apply to provider staff? | Customer maintenance manager and service manager |
 | Which customer, site or team assignments cover shared support queues and temporary cover? | Support lead and service manager |
