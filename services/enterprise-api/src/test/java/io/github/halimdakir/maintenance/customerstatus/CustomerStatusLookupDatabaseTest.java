@@ -496,7 +496,9 @@ class CustomerStatusLookupDatabaseTest {
     }
 
     private void revoke(String table, UUID grant) throws SQLException {
-        database.execute("UPDATE maintenance." + table + " SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?", grant);
+        database.execute("UPDATE maintenance." + table
+                + " SET revoked_at = CURRENT_TIMESTAMP, revoked_by_principal_id = ? WHERE id = ?",
+                rows.customerMandateHolder(atlas), grant);
     }
 
     private void setPeriod(String table, UUID id, OffsetDateTime from, OffsetDateTime until) throws SQLException {

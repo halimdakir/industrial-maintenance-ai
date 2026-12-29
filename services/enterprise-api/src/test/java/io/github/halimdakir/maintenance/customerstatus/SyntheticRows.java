@@ -41,6 +41,14 @@ record SyntheticRows(MaintenancePostgres database) {
         return holder;
     }
 
+    /** A person who may remove access at this customer from January, with no end. */
+    UUID customerMandateHolder(UUID customer) throws SQLException {
+        var holder = person();
+        database.insert("customer_mandate", row("customer_id", customer, "principal_id", holder,
+                "approved_by_principal_id", person(), "valid_from", JANUARY));
+        return holder;
+    }
+
     UUID customer(String name) throws SQLException {
         return database.insert("customer", row("customer_code", name + "-" + UUID.randomUUID()));
     }

@@ -45,10 +45,10 @@ class RuntimeAccessDatabaseTest {
     @Test
     void suspendsAccountsAndEndsAccessOnly() throws Exception {
         assertEquals(List.of("identity_binding: status, suspended_by_principal_id",
-                "machine_grant: revoked_at",
+                "machine_grant: revoked_at, revoked_by_principal_id",
                 "principal: status, suspended_by_principal_id",
                 "publication_recipient: eligibility_ended_at",
-                "site_grant: revoked_at"), MaintenancePostgres.shared().query("""
+                "site_grant: revoked_at, revoked_by_principal_id"), MaintenancePostgres.shared().query("""
                         SELECT c.relname || ': ' || string_agg(a.attname::text, ', ' ORDER BY a.attname)
                         FROM pg_class c
                         JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped

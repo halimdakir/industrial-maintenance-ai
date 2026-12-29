@@ -4,36 +4,27 @@ import static io.github.halimdakir.maintenance.customerstatus.Refusals.CHECK;
 import static io.github.halimdakir.maintenance.customerstatus.Refusals.OVERLAP;
 import static io.github.halimdakir.maintenance.customerstatus.Refusals.assertRefused;
 import static io.github.halimdakir.maintenance.customerstatus.Refusals.assertRule;
-import static io.github.halimdakir.maintenance.customerstatus.Refusals.waitsFor;
 import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.APRIL;
 import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.FEBRUARY;
 import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.JANUARY;
 import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.MARCH;
 import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.row;
 import static io.github.halimdakir.maintenance.customerstatus.SyntheticRows.with;
+import static io.github.halimdakir.maintenance.customerstatus.TwoSessions.refusal;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.postgresql.util.PSQLException;
 
 /** Lou and Nina hold the platform mandate. Camille has one login and no mandate. */
 class SuspensionDatabaseTest {
@@ -216,7 +207,8 @@ class SuspensionDatabaseTest {
         var winner = louFirst ? lou : nina;
         var loser = louFirst ? nina : lou;
 
-        try (var sessions = new TwoSessions(database.runtime().getConnection(), database.runtime().getConnection())) {
+        try (var sessions = new TwoSessions(database, database.runtime().getConnection(),
+                database.runtime().getConnection())) {
             suspend(sessions.first, "principal", loser, winner);
             var waiting = sessions.startSecond(() -> suspend(sessions.second, "principal", winner, loser));
             sessions.first.commit();
@@ -230,7 +222,8 @@ class SuspensionDatabaseTest {
 
     @Test
     void changesNothingWhenTwoHoldersSuspendTheSamePerson() throws Exception {
-        try (var sessions = new TwoSessions(database.runtime().getConnection(), database.runtime().getConnection())) {
+        try (var sessions = new TwoSessions(database, database.runtime().getConnection(),
+                database.runtime().getConnection())) {
             suspend(sessions.first, "principal", camille, lou);
             var waiting = sessions.startSecond(() -> suspend(sessions.second, "principal", camille, nina));
             sessions.first.commit();
@@ -244,7 +237,8 @@ class SuspensionDatabaseTest {
 
     @Test
     void refusesASuspensionThatWaitedForTheMandateToBeRevoked() throws Exception {
-        try (var sessions = new TwoSessions(database.owner().getConnection(), database.runtime().getConnection())) {
+        try (var sessions = new TwoSessions(database, database.owner().getConnection(),
+                database.runtime().getConnection())) {
             update(sessions.first, REVOKE, lou);
             var waiting = sessions.startSecond(() -> suspend(sessions.second, "principal", camille, lou));
             sessions.first.commit();
@@ -257,7 +251,8 @@ class SuspensionDatabaseTest {
 
     @Test
     void finishesASuspensionBeforeTheMandateIsRevoked() throws Exception {
-        try (var sessions = new TwoSessions(database.runtime().getConnection(), database.owner().getConnection())) {
+        try (var sessions = new TwoSessions(database, database.runtime().getConnection(),
+                database.owner().getConnection())) {
             suspend(sessions.first, "principal", camille, lou);
             var waiting = sessions.startSecond(() -> update(sessions.second, REVOKE, lou));
             sessions.first.commit();
@@ -270,38 +265,6 @@ class SuspensionDatabaseTest {
     }
 
     // Helpers ------------------------------------------------------------------------
-
-    /** The first session keeps its transaction open. The second must wait for it. */
-    private final class TwoSessions implements AutoCloseable {
-        private final ExecutorService executor = Executors.newSingleThreadExecutor();
-        private final Connection first;
-        private final Connection second;
-
-        private TwoSessions(Connection first, Connection second) throws SQLException {
-            this.first = first;
-            this.second = second;
-            first.setAutoCommit(false);
-        }
-
-        private Future<Integer> startSecond(Callable<Integer> action) throws Exception {
-            var task = executor.submit(action);
-            assertTrue(waitsFor(database, second, first, task), "the second session should wait");
-            return task;
-        }
-
-        @Override
-        public void close() throws SQLException {
-            // Closing the first session releases its locks, so a waiting task can always end.
-            try (executor; second; first) {
-                // Closes in reverse order, also after a failed assertion.
-            }
-        }
-    }
-
-    private static PSQLException refusal(Future<?> task) {
-        var failure = assertThrows(ExecutionException.class, () -> task.get(10, TimeUnit.SECONDS));
-        return assertInstanceOf(PSQLException.class, failure.getCause());
-    }
 
     private UUID login(UUID person) throws SQLException {
         return database.insert("identity_binding", row("principal_id", person, "status", "ACTIVE",

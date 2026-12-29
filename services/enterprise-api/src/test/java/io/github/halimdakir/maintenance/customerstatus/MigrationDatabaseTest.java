@@ -46,12 +46,12 @@ class MigrationDatabaseTest {
         try (var database = MaintenancePostgres.start()) {
             database.provisionExtensions();
 
-            assertEquals(9, database.flyway(MaintenancePostgres.LATEST).migrate().migrationsExecuted);
+            assertEquals(10, database.flyway(MaintenancePostgres.LATEST).migrate().migrationsExecuted);
             assertEquals(0, database.flyway(MaintenancePostgres.LATEST).migrate().migrationsExecuted);
 
             assertEquals(TABLES, tables(database));
             assertEquals(List.of("1:true", "2:true", "3:true", "4:true", "5:true", "6:true",
-                    "7:true", "8:true", "9:true"), history(database));
+                    "7:true", "8:true", "9:true", "10:true"), history(database));
         }
     }
 
@@ -82,8 +82,17 @@ class MigrationDatabaseTest {
             var siteGrant = database.insert("site_grant", row("customer_id", customer, "membership_id", membership,
                     "site_id", rows.site(customer), "valid_from", JANUARY));
 
+            database.flyway("9").migrate();
+            var revokedGrant = database.insert("site_grant", row("customer_id", customer,
+                    "membership_id", membership, "site_id", rows.site(customer), "valid_from", JANUARY));
+            database.execute("UPDATE maintenance.site_grant SET revoked_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    revokedGrant);
+
             database.flyway(MaintenancePostgres.LATEST).migrate();
 
+            assertEquals(List.of(revokedGrant.toString()), database.query("""
+                    SELECT id FROM maintenance.site_grant
+                    WHERE revoked_at IS NOT NULL AND revoked_by_principal_id IS NULL"""));
             assertEquals(List.of(publication.toString()), database.query(
                     "SELECT id FROM maintenance.publication WHERE withdrawn_at IS NULL"));
             assertEquals(List.of(recipient.toString()), database.query(

@@ -27,7 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Camille has access to one ATLAS site and one machine there. Lou may hold a mandate for ATLAS. */
+/** Camille has access to one ATLAS site and one machine there. Nina may revoke it. Lou has no mandate at first. */
 class AccessRevocationDatabaseTest {
 
     private MaintenancePostgres database;
@@ -37,6 +37,7 @@ class AccessRevocationDatabaseTest {
     private UUID site;
     private UUID installation;
     private UUID lou;
+    private UUID nina;
     private UUID manager;
 
     @BeforeEach
@@ -48,6 +49,7 @@ class AccessRevocationDatabaseTest {
         site = rows.site(atlas);
         installation = rows.installation(atlas, site);
         lou = rows.person();
+        nina = rows.customerMandateHolder(atlas);
         manager = rows.person();
     }
 
@@ -58,7 +60,7 @@ class AccessRevocationDatabaseTest {
     void setsTheRevocationTimeItself(String table) throws Exception {
         var grant = database.insert(table, grant(table));
 
-        assertEquals(1, asApplication(revoke(table), JANUARY, grant));
+        assertEquals(1, asApplication(revokeGrant(table), JANUARY, nina, grant));
 
         assertEquals(List.of("true"), database.query("""
                 SELECT (revoked_at BETWEEN clock_timestamp() - interval '1 minute' AND clock_timestamp()
@@ -71,19 +73,23 @@ class AccessRevocationDatabaseTest {
     @ValueSource(strings = {"site_grant", "machine_grant"})
     void keepsARevocation(String table) throws Exception {
         var grant = database.insert(table, grant(table));
-        asApplication(revoke(table), MARCH, grant);
+        asApplication(revokeGrant(table), MARCH, nina, grant);
 
         for (var value : new OffsetDateTime[] {null, APRIL}) {
-            assertRefused(CHECK, table + "_stays_revoked", () -> asApplication(revoke(table), value, grant));
-            assertRefused(CHECK, table + "_stays_revoked", () -> database.execute(revoke(table), value, grant));
+            assertRefused(CHECK, table + "_stays_revoked",
+                    () -> asApplication(revokeGrant(table), value, nina, grant));
+            assertRefused(CHECK, table + "_stays_revoked",
+                    () -> database.execute(revokeGrant(table), value, nina, grant));
         }
+        assertRefused(CHECK, table + "_stays_revoked", () -> asApplication("UPDATE maintenance." + table
+                + " SET revoked_by_principal_id = ? WHERE id = ?", rows.customerMandateHolder(atlas), grant));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"site_grant", "machine_grant"})
     void allowsANewGrantOnlyAfterTheRevocation(String table) throws Exception {
         var grant = database.insert(table, grant(table));
-        asApplication(revoke(table), MARCH, grant);
+        asApplication(revokeGrant(table), MARCH, nina, grant);
 
         assertRefused(OVERLAP, table + "_no_overlap", () -> database.insert(table, grant(table)));
         assertDoesNotThrow(() -> database.insert(table,
@@ -95,7 +101,7 @@ class AccessRevocationDatabaseTest {
     void neverStartsAFutureGrantThatWasRevoked(String table) throws Exception {
         var future = database.insert(table, with(grant(table), "valid_from", OffsetDateTime.now().plusDays(1)));
 
-        asApplication(revoke(table), MARCH, future);
+        asApplication(revokeGrant(table), MARCH, nina, future);
 
         assertEquals(List.of("true"), database.query(
                 "SELECT isempty(active_period)::text FROM maintenance." + table + " WHERE id = ?", future));
@@ -211,6 +217,10 @@ class AccessRevocationDatabaseTest {
     private Map<String, Object> mandate() {
         return row("customer_id", atlas, "principal_id", lou, "approved_by_principal_id", manager,
                 "valid_from", JANUARY);
+    }
+
+    private static String revokeGrant(String table) {
+        return "UPDATE maintenance." + table + " SET revoked_at = ?, revoked_by_principal_id = ? WHERE id = ?";
     }
 
     private static String revoke(String table) {

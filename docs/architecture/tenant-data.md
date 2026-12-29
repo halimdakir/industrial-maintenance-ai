@@ -4,11 +4,11 @@
 
 ## Logical model
 
-Approved relationships for the customer read, defined by the migrations. The diagrams omit audit and approval records. Customer keys scope both sides of each tenant relationship, including references between recipients, revisions and request relationships. The application login can read only the columns the status lookup, suspension and access removal need. It can change only the status of a login or person, who suspended it, when a site or machine grant was revoked, and when a recipient's eligibility ended. These grants limit columns, not rows, so keeping customers apart depends on the query.
+Approved relationships for the customer read, defined by the migrations. The diagrams omit audit and approval records. Customer keys scope both sides of each tenant relationship, including references between recipients, revisions and request relationships. The application login can read only the columns the status lookup, suspension and access removal need. It can change only the status of a login or person, who suspended it, when a site or machine grant was revoked and by whom, and when a recipient's eligibility ended. These grants limit columns, not rows, so keeping customers apart depends on the query.
 
 To suspend a login or a person, a named person needs a current platform mandate. The database checks this and allows only the change from `ACTIVE` to `SUSPENDED`. The application saves the suspension and its audit record in one transaction. The database itself does not require that record. No API endpoint uses this yet.
 
-A revoked site or machine grant never becomes valid again, and the database sets the time. The database does not check who may remove access. No application code removes access yet.
+A revoked site or machine grant never becomes valid again, and the database sets the time. The person who revokes it must be active and hold a current mandate for that customer. Nobody can revoke their own access. The database checks this, but not who ends a recipient's eligibility, and it does not require an audit record. No application code removes access yet.
 
 ```mermaid
 erDiagram
